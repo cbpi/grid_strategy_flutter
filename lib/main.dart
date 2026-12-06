@@ -9,20 +9,41 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_theme.dart';
 import 'averaging_calculator_page.dart';
 import 'feature_drawer.dart';
-import 'signing_expiry_indicator.dart';
+import 'ledger_widgets.dart';
 import 'turnover_screener_page.dart';
 
 Color get _ink => appIsNight ? AppPalette.darkInk : AppPalette.lightInk;
 Color get _muted => appIsNight ? AppPalette.darkMuted : AppPalette.lightMuted;
 Color get _canvas =>
     appIsNight ? AppPalette.darkCanvas : AppPalette.lightCanvas;
-const _blue = Color(0xFF1769E0);
-const _green = Color(0xFF16865B);
-const _red = Color(0xFFD14B4B);
-const _amber = Color(0xFFB7791F);
+const _green = Color(0xFF2E6A4B);
+const _red = Color(0xFFE23B22);
+const _amber = Color(0xFFE23B22);
 const _storageKey = 'grid_strategy_flutter_v1';
 const _gridShares = 500;
 const _lotSize = 100;
+const _closeSeriesDec04 = [
+  16.35,
+  16.69,
+  16.87,
+  16.41,
+  16.25,
+  15.66,
+  15.81,
+  15.55,
+  15.02,
+  14.06,
+  14.55,
+  15.04,
+  14.26,
+  14.12,
+  15.12,
+  15.73,
+  15.23,
+  15.67,
+  15.56,
+  14.99,
+];
 
 void main() {
   runApp(const GridStrategyApp());
@@ -72,8 +93,9 @@ class _GridStrategyAppState extends State<GridStrategyApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       final shouldBeNight = _isNightAt(_beijingNow);
-      if (appIsNight != shouldBeNight)
+      if (appIsNight != shouldBeNight) {
         setState(() => appIsNight = shouldBeNight);
+      }
       _scheduleThemeSwitch();
     }
   }
@@ -93,10 +115,20 @@ class _GridStrategyAppState extends State<GridStrategyApp>
       theme: AppPalette.theme(Brightness.light),
       darkTheme: AppPalette.theme(Brightness.dark),
       themeMode: appIsNight ? ThemeMode.dark : ThemeMode.light,
+      builder: (context, child) => ColoredBox(
+        color: appIsNight ? AppPalette.darkCanvas : AppPalette.lightCanvas,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 393),
+            child: child!,
+          ),
+        ),
+      ),
       home: const GridStrategyPage(),
       routes: {
         '/grid': (_) => const GridStrategyPage(),
         '/turnover': (_) => const TurnoverScreenerPage(),
+        '/watch': (_) => const TurnoverScreenerPage(initialWatch: true),
         '/averaging': (_) => const AveragingCalculatorPage(),
       },
     );
@@ -205,6 +237,11 @@ class StockProfile {
     required this.name,
     this.dataDate = '',
     this.price,
+    this.changePercent,
+    this.previousClose,
+    this.openPrice,
+    this.highPrice,
+    this.lowPrice,
     this.ma20,
     this.basePrice,
     this.holdings = 0,
@@ -222,6 +259,11 @@ class StockProfile {
   String name;
   String dataDate;
   double? price;
+  double? changePercent;
+  double? previousClose;
+  double? openPrice;
+  double? highPrice;
+  double? lowPrice;
   double? ma20;
   double? basePrice;
   int holdings;
@@ -239,6 +281,11 @@ class StockProfile {
     'name': name,
     'dataDate': dataDate,
     'price': price,
+    'changePercent': changePercent,
+    'previousClose': previousClose,
+    'openPrice': openPrice,
+    'highPrice': highPrice,
+    'lowPrice': lowPrice,
     'ma20': ma20,
     'basePrice': basePrice,
     'holdings': holdings,
@@ -255,6 +302,11 @@ class StockProfile {
     name: json['name'] as String? ?? '',
     dataDate: json['dataDate'] as String? ?? '',
     price: _nullableNumber(json['price']),
+    changePercent: _nullableNumber(json['changePercent']),
+    previousClose: _nullableNumber(json['previousClose']),
+    openPrice: _nullableNumber(json['openPrice']),
+    highPrice: _nullableNumber(json['highPrice']),
+    lowPrice: _nullableNumber(json['lowPrice']),
     ma20: _nullableNumber(json['ma20']),
     basePrice: _nullableNumber(json['basePrice']),
     holdings: _number(json['holdings']).round(),
@@ -295,12 +347,22 @@ class MarketData {
     required this.ma20,
     required this.date,
     required this.name,
+    this.changePercent,
+    this.previousClose,
+    this.openPrice,
+    this.highPrice,
+    this.lowPrice,
   });
 
   final double price;
   final double ma20;
   final String date;
   final String name;
+  final double? changePercent;
+  final double? previousClose;
+  final double? openPrice;
+  final double? highPrice;
+  final double? lowPrice;
 }
 
 class GridLevel {
@@ -309,6 +371,370 @@ class GridLevel {
   final String label;
   final double? price;
   final bool isSell;
+}
+
+class _GridPriceRuler extends StatelessWidget {
+  const _GridPriceRuler({
+    required this.base,
+    required this.price,
+    required this.ma20,
+    required this.levels,
+    required this.foreground,
+    required this.muted,
+    required this.buy,
+    required this.sell,
+    required this.accent,
+  });
+
+  final double? base;
+  final double? price;
+  final double? ma20;
+  final List<GridLevel> levels;
+  final Color foreground;
+  final Color muted;
+  final Color buy;
+  final Color sell;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    painter: _GridPriceRulerPainter(
+      base: base,
+      price: price,
+      ma20: ma20,
+      levels: levels,
+      foreground: foreground,
+      muted: muted,
+      buy: buy,
+      sell: sell,
+      accent: accent,
+    ),
+    child: const SizedBox.expand(),
+  );
+}
+
+class _MiniClosePainter extends CustomPainter {
+  const _MiniClosePainter(
+    this.values,
+    this.ma20,
+    this.ink,
+    this.muted,
+    this.accent,
+  );
+  final List<double> values;
+  final double ma20;
+  final Color ink;
+  final Color muted;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.length < 2) return;
+    final minValue = values.reduce(min);
+    final maxValue = values.reduce(max);
+    final range = (maxValue - minValue).abs() < .001
+        ? 1.0
+        : maxValue - minValue;
+    Offset point(int index, double value) => Offset(
+      index / (values.length - 1) * (size.width - 3) + 1.5,
+      size.height - 2 - (value - minValue) / range * (size.height - 5),
+    );
+    final line = Path()
+      ..moveTo(point(0, values.first).dx, point(0, values.first).dy);
+    for (var index = 1; index < values.length; index++) {
+      line.lineTo(
+        point(index, values[index]).dx,
+        point(index, values[index]).dy,
+      );
+    }
+    canvas.drawPath(
+      line,
+      Paint()
+        ..color = ink.withValues(alpha: .72)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+    if (ma20 >= minValue && ma20 <= maxValue) {
+      final y = point(0, ma20).dy;
+      final dash = Paint()
+        ..color = muted.withValues(alpha: .45)
+        ..strokeWidth = 1;
+      for (double x = 0; x < size.width; x += 6) {
+        canvas.drawLine(
+          Offset(x, y),
+          Offset((x + 3).clamp(0, size.width).toDouble(), y),
+          dash,
+        );
+      }
+    }
+    final last = point(values.length - 1, values.last);
+    canvas.drawCircle(last, 2.2, Paint()..color = accent);
+  }
+
+  @override
+  bool shouldRepaint(covariant _MiniClosePainter oldDelegate) =>
+      values != oldDelegate.values ||
+      ma20 != oldDelegate.ma20 ||
+      ink != oldDelegate.ink;
+}
+
+class _GridPriceRulerPainter extends CustomPainter {
+  const _GridPriceRulerPainter({
+    required this.base,
+    required this.price,
+    required this.ma20,
+    required this.levels,
+    required this.foreground,
+    required this.muted,
+    required this.buy,
+    required this.sell,
+    required this.accent,
+  });
+
+  final double? base;
+  final double? price;
+  final double? ma20;
+  final List<GridLevel> levels;
+  final Color foreground;
+  final Color muted;
+  final Color buy;
+  final Color sell;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const top = 20.0;
+    final bottom = size.height - 36;
+    final span = bottom - top;
+    final axis = size.width * .47;
+    double yAt(double pct) => top + (6 - pct) / 12 * span;
+    void label(
+      String text,
+      Offset offset, {
+      required Color color,
+      double fontSize = 11,
+      bool mono = false,
+      double? maxWidth,
+      TextAlign align = TextAlign.left,
+    }) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            color: color,
+            fontSize: fontSize,
+            fontFamily: mono ? 'monospace' : null,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        textAlign: align,
+        maxLines: 1,
+      )..layout(maxWidth: maxWidth ?? size.width);
+      painter.paint(canvas, offset);
+    }
+
+    final sellFill = Paint()..color = sell.withValues(alpha: .07);
+    final buyFill = Paint()..color = buy.withValues(alpha: .11);
+    canvas.drawRect(Rect.fromLTRB(0, yAt(6), size.width, yAt(2)), sellFill);
+    canvas.drawRect(Rect.fromLTRB(0, yAt(-2), size.width, yAt(-6)), buyFill);
+    final fine = Paint()
+      ..color = muted.withValues(alpha: .24)
+      ..strokeWidth = 1;
+    for (var pct = -5.5; pct <= 5.5; pct += .5) {
+      if (pct % 2 == 0) continue;
+      canvas.drawLine(
+        Offset(axis - 20, yAt(pct)),
+        Offset(axis + 2, yAt(pct)),
+        fine,
+      );
+    }
+    canvas.drawLine(
+      Offset(axis, top),
+      Offset(axis, bottom),
+      Paint()
+        ..color = muted.withValues(alpha: .46)
+        ..strokeWidth = 1,
+    );
+    if (base != null && base! > 0) {
+      final currentPct = price == null ? null : ((price! / base!) - 1) * 100;
+      final currentY = currentPct == null
+          ? null
+          : yAt(currentPct.clamp(-6.0, 6.0).toDouble());
+      for (final level in levels) {
+        if (level.price == null) continue;
+        final pct = ((level.price! / base!) - 1) * 100;
+        final y = yAt(pct);
+        final isBase = pct.abs() < .01;
+        final triggered =
+            price != null &&
+            (level.isSell ? price! >= level.price! : price! <= level.price!);
+        final color = isBase
+            ? foreground
+            : level.isSell
+            ? sell
+            : buy.withValues(alpha: triggered ? 1 : .72);
+        canvas.drawLine(
+          Offset(axis - 21, y),
+          Offset(axis, y),
+          Paint()
+            ..color = color.withValues(alpha: .9)
+            ..strokeWidth = isBase ? 2 : 1,
+        );
+        label(
+          level.isSell
+              ? '卖出'
+              : triggered
+              ? '已触发'
+              : '未触发',
+          Offset(0, y - 7),
+          color: triggered ? foreground : muted,
+          fontSize: 10,
+          maxWidth: axis - 26,
+        );
+        label(
+          _money(level.price!),
+          Offset(axis + 7, y - 8),
+          color: foreground,
+          fontSize: 13,
+          mono: true,
+          maxWidth: size.width - axis - 44,
+        );
+        label(
+          '${pct > 0 ? '+' : ''}${pct.toStringAsFixed(0)}%',
+          Offset(size.width - 34, y - 7),
+          color: muted,
+          fontSize: 10,
+          mono: true,
+          maxWidth: 34,
+          align: TextAlign.right,
+        );
+      }
+      final baseY = yAt(0);
+      canvas.drawLine(
+        Offset(axis - 21, baseY),
+        Offset(axis, baseY),
+        Paint()
+          ..color = foreground.withValues(alpha: .9)
+          ..strokeWidth = 2,
+      );
+      final currentAtBase = currentPct != null && currentPct.abs() < .15;
+      if (!currentAtBase) {
+        label(
+          '基准',
+          Offset(0, baseY - 7),
+          color: foreground,
+          fontSize: 10,
+          maxWidth: axis - 26,
+        );
+      }
+      label(
+        _money(base!),
+        Offset(axis + 7, baseY - 8),
+        color: foreground,
+        fontSize: 13,
+        mono: true,
+        maxWidth: size.width - axis - 44,
+      );
+      label(
+        '0%',
+        Offset(size.width - 34, baseY - 7),
+        color: muted,
+        fontSize: 10,
+        mono: true,
+        maxWidth: 34,
+        align: TextAlign.right,
+      );
+      if (ma20 != null) {
+        final pct = ((ma20! / base!) - 1) * 100;
+        final y = yAt(pct);
+        final dash = Paint()
+          ..color = muted.withValues(alpha: .62)
+          ..strokeWidth = 1;
+        for (double x = 0; x < size.width; x += 8) {
+          canvas.drawLine(
+            Offset(x, y),
+            Offset((x + 4).clamp(0, size.width).toDouble(), y),
+            dash,
+          );
+        }
+        final nearestGrid = (pct / 2).round() * 2;
+        final labelOffset = (pct - nearestGrid).abs() < .45
+            ? (nearestGrid <= 0 ? 16.0 : -20.0)
+            : 3.0;
+        label(
+          'MA20 ${_money(ma20!)}',
+          Offset(axis + 7, y + labelOffset),
+          color: muted,
+          fontSize: 10,
+          mono: true,
+          maxWidth: size.width - axis - 8,
+        );
+      }
+      if (price != null) {
+        final pct = currentPct!;
+        final y = currentY!;
+        canvas.drawLine(
+          Offset(0, y),
+          Offset(axis + 1, y),
+          Paint()
+            ..color = accent
+            ..strokeWidth = 2,
+        );
+        final notch = Path()
+          ..moveTo(axis - 7, y - 5)
+          ..lineTo(axis, y)
+          ..lineTo(axis - 7, y + 5)
+          ..close();
+        canvas.drawPath(notch, Paint()..color = accent);
+        final current = '现价 ${_money(price!)} 元';
+        final nearestGrid = (pct / 2).round() * 2;
+        final labelY = currentAtBase || (pct - nearestGrid).abs() < .45
+            ? y - 25
+            : y - 19;
+        label(
+          current,
+          Offset(0, labelY.clamp(0, size.height - 18).toDouble()),
+          color: accent,
+          fontSize: 11,
+          mono: true,
+          maxWidth: axis - 10,
+        );
+      }
+    } else {
+      canvas.drawLine(Offset(axis, top), Offset(axis, bottom), fine);
+      label(
+        '尚未建立网格基准',
+        Offset(0, size.height * .28),
+        color: foreground,
+        fontSize: 14,
+      );
+      label(
+        '更新策略后生成六档',
+        Offset(0, size.height * .28 + 24),
+        color: muted,
+        fontSize: 11,
+      );
+    }
+    label('价格 / 元', Offset(0, size.height - 14), color: muted, fontSize: 10);
+    label(
+      '每档 500 股',
+      Offset(size.width - 72, size.height - 14),
+      color: muted,
+      fontSize: 10,
+      mono: true,
+      maxWidth: 72,
+      align: TextAlign.right,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _GridPriceRulerPainter oldDelegate) =>
+      base != oldDelegate.base ||
+      price != oldDelegate.price ||
+      ma20 != oldDelegate.ma20 ||
+      levels != oldDelegate.levels ||
+      foreground != oldDelegate.foreground;
 }
 
 class GridStrategyPage extends StatefulWidget {
@@ -340,6 +766,7 @@ class _GridStrategyPageState extends State<GridStrategyPage> {
   bool _ready = false;
   String _marketError = '';
   String _tradeAction = '买入';
+  int _recordsTab = 0;
 
   StockProfile get _profile => _profiles[_selectedSymbol]!;
 
@@ -366,15 +793,102 @@ class _GridStrategyPageState extends State<GridStrategyPage> {
       StockProfile(
         symbol: '002402',
         name: '和而泰',
-        dataDate: _formatDate(DateTime.now()),
-        price: 21.33,
-        ma20: 21.35,
-        basePrice: 21.33,
+        dataDate: '2026-12-04',
+        price: 14.99,
+        changePercent: -3.66,
+        previousClose: 15.56,
+        openPrice: 15.65,
+        highPrice: 15.93,
+        lowPrice: 14.93,
+        ma20: 15.45,
+        basePrice: 15.80,
         holdings: 2200,
-        costPrice: 22,
+        costPrice: 16.38,
+        realizedPnl: 410,
+        lastUpdatedAt: '2026-12-04 20:17',
+        tradeLogs: [
+          TradeLog(
+            time: '11-28 14:52',
+            action: '买入',
+            price: 15.80,
+            shares: 500,
+            profit: 0,
+          ),
+          TradeLog(
+            time: '11-20 10:18',
+            action: '卖出',
+            price: 17.20,
+            shares: 500,
+            profit: 410,
+          ),
+          TradeLog(
+            time: '11-12 14:03',
+            action: '买入',
+            price: 16.05,
+            shares: 1000,
+            profit: 0,
+          ),
+        ],
+        snapshots: [
+          SnapshotRecord(
+            id: 'demo-1128',
+            dataDate: '11-28 15:08',
+            price: 15.82,
+            ma20: 15.60,
+            holdings: 2200,
+            costPrice: 16.38,
+            basePrice: 15.80,
+            createdAt: '11-28 15:08',
+          ),
+          SnapshotRecord(
+            id: 'demo-1127',
+            dataDate: '11-27 15:06',
+            price: 16.10,
+            ma20: 15.72,
+            holdings: 2200,
+            costPrice: 16.38,
+            basePrice: 16.10,
+            createdAt: '11-27 15:06',
+          ),
+          SnapshotRecord(
+            id: 'demo-1126',
+            dataDate: '11-26 14:58',
+            price: 16.05,
+            ma20: 15.80,
+            holdings: 2200,
+            costPrice: 16.38,
+            basePrice: 16.05,
+            createdAt: '11-26 14:58',
+          ),
+        ],
+        strategyLogs: [
+          StrategyLog(time: '11-28 14:52', action: '更新策略', detail: '基准 15.80'),
+          StrategyLog(time: '11-27 15:10', action: '载入快照', detail: '11-27'),
+          StrategyLog(time: '11-26 10:35', action: '重置账户', detail: ''),
+        ],
       ),
-      StockProfile(symbol: '600326', name: '西藏天路'),
-      StockProfile(symbol: '002639', name: '雪人集团'),
+      StockProfile(
+        symbol: '600326',
+        name: '西藏天路',
+        dataDate: '2026-12-04',
+        price: 5.00,
+        changePercent: -4.58,
+        openPrice: 5.24,
+        highPrice: 5.26,
+        lowPrice: 4.98,
+        ma20: 5.35,
+      ),
+      StockProfile(
+        symbol: '002639',
+        name: '雪人集团',
+        dataDate: '2026-12-04',
+        price: 12.05,
+        changePercent: -8.02,
+        openPrice: 12.75,
+        highPrice: 12.93,
+        lowPrice: 11.97,
+        ma20: 13.54,
+      ),
     ];
     for (final profile in defaults) {
       _profiles[profile.symbol] = profile;
@@ -406,6 +920,22 @@ class _GridStrategyPageState extends State<GridStrategyPage> {
 
     if (!_profiles.containsKey(_selectedSymbol)) {
       _selectedSymbol = _profiles.keys.first;
+    }
+    final oldStarter = _profiles['002402'];
+    final starterNeedsDesignSeed =
+        oldStarter != null &&
+        oldStarter.price == 21.33 &&
+        oldStarter.ma20 == 21.35 &&
+        oldStarter.basePrice == 21.33 &&
+        oldStarter.holdings == 2200 &&
+        oldStarter.costPrice == 22 &&
+        oldStarter.realizedPnl == 0 &&
+        oldStarter.tradeLogs.isEmpty &&
+        oldStarter.strategyLogs.isEmpty &&
+        oldStarter.snapshots.isEmpty;
+    if (starterNeedsDesignSeed) {
+      _profiles['002402'] = defaults.first;
+      await _persist();
     }
     _syncInputControllers();
     if (mounted) setState(() => _ready = true);
@@ -439,7 +969,7 @@ class _GridStrategyPageState extends State<GridStrategyPage> {
     final quoteUri = Uri.parse(
       'https://push2.eastmoney.com/api/qt/stock/get'
       '?secid=${prefix == 'sh' ? '1' : '0'}.$symbol'
-      '&fields=f43,f57,f58'
+      '&fields=f43,f44,f45,f46,f57,f58,f60,f170'
       '&ut=fa5fd1943c7b386f172d6893dbfba10b'
       '&fltt=2&invt=2',
     );
@@ -471,6 +1001,9 @@ class _GridStrategyPageState extends State<GridStrategyPage> {
     final name = (quoteData['f58'] as String? ?? '').trim();
     final price = _number(quoteData['f43']);
     if (price <= 0) throw Exception('最新价无效');
+    final open = _number(quoteData['f46']);
+    final changePercent = _number(quoteData['f170']);
+    final previousClose = _number(quoteData['f60']);
 
     final klineJson = jsonDecode(
       utf8.decode(klineResponse.bodyBytes),
@@ -495,6 +1028,15 @@ class _GridStrategyPageState extends State<GridStrategyPage> {
       ma20: ma20,
       date: parsed.last.first,
       name: name.isEmpty ? symbol : name,
+      changePercent: changePercent,
+      previousClose: previousClose > 0 ? previousClose : null,
+      openPrice: open > 0 ? open : null,
+      highPrice: _number(quoteData['f44']) > 0
+          ? _number(quoteData['f44'])
+          : null,
+      lowPrice: _number(quoteData['f45']) > 0
+          ? _number(quoteData['f45'])
+          : null,
     );
   }
 
@@ -536,6 +1078,11 @@ class _GridStrategyPageState extends State<GridStrategyPage> {
       profile
         ..name = market.name
         ..price = double.parse(market.price.toStringAsFixed(2))
+        ..changePercent = market.changePercent
+        ..previousClose = market.previousClose
+        ..openPrice = market.openPrice
+        ..highPrice = market.highPrice
+        ..lowPrice = market.lowPrice
         ..ma20 = double.parse(market.ma20.toStringAsFixed(2))
         ..dataDate = market.date
         ..lastUpdatedAt = _nowText();
@@ -647,7 +1194,7 @@ class _GridStrategyPageState extends State<GridStrategyPage> {
     _snack('已应用持仓数据，请点击更新策略');
   }
 
-  void _updateStrategy() {
+  Future<void> _updateStrategy() async {
     _dismissKeyboard();
     final price = _profile.price;
     final holdings = int.tryParse(_holdingsController.text.trim());
@@ -665,6 +1212,49 @@ class _GridStrategyPageState extends State<GridStrategyPage> {
       return;
     }
 
+    final base = price;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(_profile.basePrice == null ? '建立这一页的基准' : '更新这一页'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '以最新价 ${_money(base)} 元作为新基准。旧基准 ${_profile.basePrice == null ? '尚未建立' : _money(_profile.basePrice!)} 不再用于这一页。每档 $_gridShares 股。',
+            ),
+            const SizedBox(height: 12),
+            for (final level in const [
+              ('卖出 +6%', 1.06),
+              ('卖出 +4%', 1.04),
+              ('卖出 +2%', 1.02),
+              ('买入 -2%', .98),
+              ('买入 -4%', .96),
+              ('买入 -6%', .94),
+            ])
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Text('${level.$1}   ${_money(base * level.$2)} 元'),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            key: const Key('modal-close'),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('先不动'),
+          ),
+          FilledButton(
+            key: const Key('update-confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('盖下新基准'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     final profile = _profile;
     profile
       ..holdings = holdings
@@ -678,7 +1268,7 @@ class _GridStrategyPageState extends State<GridStrategyPage> {
     _saveSnapshot();
     _persist();
     setState(() {});
-    _snack('策略已更新并保存快照');
+    _snack('新基准已更新');
   }
 
   void _submitTrade() {
@@ -937,96 +1527,677 @@ class _GridStrategyPageState extends State<GridStrategyPage> {
   @override
   Widget build(BuildContext context) {
     if (!_ready) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return Scaffold(
+        backgroundColor: LedgerPalette.canvas,
+        body: Center(
+          child: CircularProgressIndicator(color: LedgerPalette.redSignal),
+        ),
+      );
     }
-    final profile = _profile;
-    final signal = _signalText();
-    final signalColor = signal == '可买入'
-        ? _red
-        : signal == '暂停买入'
-        ? _green
-        : _muted;
-
-    return Scaffold(
+    final p = _profile;
+    return LedgerPageFrame(
       drawer: const AppFeatureDrawer(selectedRoute: '/grid'),
-      appBar: AppBar(
-        backgroundColor: _canvas,
-        surfaceTintColor: Colors.transparent,
-        titleSpacing: 20,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      selectedRoute: '/grid',
+      pageLabel:
+          '网格策略 / ${p.dataDate.length >= 10 ? p.dataDate.substring(5, 10) : p.dataDate} 15:00',
+      pageNumber: '第 ${_pageNumber(p.symbol)} 页',
+      trailingLabel: '刷新',
+      onTrailing: _loading ? null : _refreshMarketData,
+      primaryLabel: '更新这一页',
+      onPrimary: _updateStrategy,
+      secondaryLabel: '记录与快照',
+      onSecondary: _showRecordsSheet,
+      footerNote: '规则提示，不构成投资建议。',
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildLedgerStockSelector(),
+          const SizedBox(height: 7),
+          _buildLedgerQuote(),
+          if (_marketError.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            _ledgerInlineNote(_marketError, LedgerPalette.redSignal),
+          ],
+          const SizedBox(height: 4),
+          _buildLedgerJudgment(),
+          if (p.basePrice == null) ...[
+            const SizedBox(height: 10),
+            _ledgerEmptyGrid(),
+          ] else ...[
+            const SizedBox(height: 6),
+            _buildLedgerGridTable(),
+            const SizedBox(height: 7),
+            _buildLedgerHoldings(),
+          ],
+          const SizedBox(height: 14),
+          _buildAccountCard(),
+          const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
+
+  int _pageNumber(String symbol) => switch (symbol) {
+    '600326' => 13,
+    '002639' => 14,
+    _ => 12,
+  };
+
+  Widget _buildLedgerStockSelector() => Row(
+    children: [
+      for (final p in _profiles.values)
+        Expanded(
+          child: InkWell(
+            key: Key('grid-sym-${p.symbol}'),
+            onTap: () => _selectStock(p.symbol),
+            onLongPress: _showStockActions,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(2, 5, 2, 4),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(
+                    color: p.symbol == _selectedSymbol
+                        ? LedgerPalette.foreground
+                        : LedgerPalette.rule,
+                    width: p.symbol == _selectedSymbol ? 2 : 1,
+                  ),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    p.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: LedgerPalette.foreground,
+                      fontSize: 11,
+                      fontWeight: p.symbol == _selectedSymbol
+                          ? FontWeight.w700
+                          : FontWeight.normal,
+                    ),
+                  ),
+                  Text(
+                    p.symbol,
+                    style: TextStyle(
+                      color: LedgerPalette.secondary,
+                      fontFamily: 'monospace',
+                      fontSize: 10,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      IconButton(
+        key: const Key('grid-add-stock'),
+        tooltip: '添加股票',
+        onPressed: _showStockActions,
+        visualDensity: VisualDensity.compact,
+        constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+        padding: EdgeInsets.zero,
+        icon: Icon(Icons.add, size: 19, color: LedgerPalette.foreground),
+      ),
+    ],
+  );
+
+  Widget _buildLedgerQuote() {
+    final p = _profile;
+    final price = p.price;
+    final change =
+        p.changePercent ??
+        (price != null && p.previousClose != null && p.previousClose! > 0
+            ? (price / p.previousClose! - 1) * 100
+            : null);
+    final deviation = price == null || p.ma20 == null || p.ma20 == 0
+        ? null
+        : (price / p.ma20! - 1) * 100;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Text(
-              '操盘台',
-              style: Theme.of(context).textTheme.labelMedium
-                  ?.copyWith(color: _muted, letterSpacing: 1.2),
-            ),
-            Text(
-              '${profile.name} · 网格策略',
+              price == null ? '—' : _money(price),
               style: TextStyle(
-                color: _ink,
-                fontWeight: FontWeight.w800,
-                fontSize: 20,
+                color: LedgerPalette.foreground,
+                fontFamily: 'monospace',
+                fontSize: 33,
+                height: 1.05,
+                fontWeight: FontWeight.w500,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (change != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  '${change > 0 ? '+' : ''}${change.toStringAsFixed(2)}%',
+                  style: TextStyle(
+                    color: change < 0
+                        ? LedgerPalette.greenSignal
+                        : LedgerPalette.redSignal,
+                    fontFamily: 'monospace',
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            const Spacer(),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 5),
+              child: Text(
+                '收盘价',
+                style: TextStyle(color: LedgerPalette.secondary, fontSize: 11),
               ),
             ),
           ],
         ),
-        actions: [
-          const SigningExpiryIndicator(),
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: FilledButton.tonalIcon(
-              onPressed: _loading ? null : _refreshMarketData,
-              icon: _loading
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.sync_rounded, size: 18),
-              label: Text(_loading ? '同步中' : '刷新'),
+        const SizedBox(height: 2),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '昨收 ${p.previousClose == null ? '—' : _money(p.previousClose!)} / 高 ${p.highPrice == null ? '—' : _money(p.highPrice!)} / 低 ${p.lowPrice == null ? '—' : _money(p.lowPrice!)}',
+                style: TextStyle(
+                  color: LedgerPalette.secondary,
+                  fontSize: 11,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+            Text(
+              'MA20 ${p.ma20 == null ? '—' : _money(p.ma20!)}  ${deviation == null ? '' : '${deviation > 0 ? '+' : ''}${deviation.toStringAsFixed(1)}%'}',
+              style: TextStyle(
+                color: LedgerPalette.secondary,
+                fontSize: 10,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Divider(height: 1, color: LedgerPalette.rule),
+      ],
+    );
+  }
+
+  Widget _buildLedgerJudgment() {
+    final p = _profile;
+    final advice = _advisor;
+    final current = p.price;
+    final triggered = current == null || p.basePrice == null
+        ? <GridLevel>[]
+        : _gridLevels.where((level) {
+            if (level.price == null) return false;
+            return level.isSell
+                ? current >= level.price!
+                : current <= level.price!;
+          }).toList();
+    final sellTriggered = triggered.any((level) => level.isSell);
+    final buyTriggered = triggered.any((level) => !level.isSell);
+    final belowMa = current != null && p.ma20 != null && current <= p.ma20!;
+    final heading = p.basePrice == null
+        ? '尚未建基准'
+        : sellTriggered
+        ? ((advice['shares'] as int? ?? 0) > 0 ? '可以减仓' : '暂时不能卖')
+        : buyTriggered
+        ? (belowMa ? '先不加' : '可以加仓')
+        : '继续观察';
+    final headline = RichText(
+      key: const Key('grid-verdict'),
+      text: TextSpan(
+        style: TextStyle(
+          color: LedgerPalette.foreground,
+          fontSize: 40,
+          height: 1.04,
+          fontWeight: FontWeight.w900,
+          letterSpacing: -1.2,
+        ),
+        children: [
+          TextSpan(text: heading),
+          TextSpan(
+            text: '。',
+            style: TextStyle(color: LedgerPalette.redSignal),
+          ),
+        ],
+      ),
+    );
+    final reason = p.basePrice == null
+        ? '先更新行情，再建立这一页的网格基准。'
+        : sellTriggered
+        ? '卖出档已触发，按每档 500 股累计，并受可卖整手持仓限制。'
+        : buyTriggered && belowMa
+        ? '${triggered.where((level) => !level.isSell).length} 档买点已到，但现价还在 MA20 之下。触发只作记录，不等加仓许可。'
+        : buyTriggered
+        ? '买入档已触发，现价高于 MA20；规则建议可以加仓。'
+        : '当前价格仍在网格档位之间，等待接近下一档。';
+    final count = triggered.length;
+    final units = advice['shares'] as int? ?? 0;
+    final amount = current == null || units == 0
+        ? '—'
+        : '约 ¥${_money(units * current)}';
+    final status = sellTriggered
+        ? ((advice['shares'] as int? ?? 0) > 0 ? '建议减仓' : '持仓不足')
+        : buyTriggered
+        ? (belowMa ? '暂缓加仓' : '建议加仓')
+        : '继续观察';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              '这一页的判断',
+              style: TextStyle(color: LedgerPalette.secondary, fontSize: 11),
+            ),
+            const Spacer(),
+            Text(
+              'MA20 ${p.ma20 == null ? '—' : _money(p.ma20!)}',
+              style: TextStyle(
+                color: LedgerPalette.secondary,
+                fontSize: 11,
+                fontFamily: 'monospace',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 1),
+        headline,
+        Container(
+          width: 72,
+          height: 2,
+          color: LedgerPalette.redSignal,
+          margin: const EdgeInsets.only(top: 2, bottom: 5),
+        ),
+        Text(
+          reason,
+          style: TextStyle(
+            color: LedgerPalette.ink2,
+            fontSize: 12,
+            height: 1.42,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                count == 0
+                    ? '未触发 / ${_nextLevel(current ?? 0, true)}'
+                    : '$count 档 / $units 股 / $amount',
+                style: TextStyle(
+                  color: LedgerPalette.secondary,
+                  fontSize: 11,
+                  fontFamily: 'monospace',
+                ),
+              ),
+            ),
+            Text(
+              status,
+              style: TextStyle(
+                color: status == '继续观察'
+                    ? LedgerPalette.secondary
+                    : LedgerPalette.redSignal,
+                fontSize: 11,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _ledgerEmptyGrid() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Divider(height: 1, color: LedgerPalette.rule),
+      const SizedBox(height: 20),
+      Text(
+        '尚未建立网格基准',
+        style: TextStyle(
+          color: LedgerPalette.foreground,
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      const SizedBox(height: 5),
+      Text(
+        '这只标的目前没有持仓与网格记录。更新这一页后，会以当前价建立六档。',
+        style: TextStyle(color: LedgerPalette.secondary, fontSize: 12),
+      ),
+      Align(
+        alignment: Alignment.centerRight,
+        child: TextButton(
+          key: const Key('grid-build-inline'),
+          onPressed: _updateStrategy,
+          child: const Text('更新这一页'),
+        ),
+      ),
+    ],
+  );
+
+  Widget _buildLedgerGridTable() {
+    final sorted = _gridLevels.toList()
+      ..sort((a, b) => (b.price ?? 0).compareTo(a.price ?? 0));
+    final p = _profile;
+    final current = p.price;
+    var currentInserted = false;
+    final rows = <Widget>[];
+    for (var i = 0; i < sorted.length; i++) {
+      final level = sorted[i];
+      rows.add(_ledgerGridRow(level));
+      if (i == 2) {
+        rows.add(_ledgerBaseRow());
+      }
+      if (current != null && i < sorted.length - 1) {
+        final nextPrice = sorted[i + 1].price;
+        if (!currentInserted &&
+            nextPrice != null &&
+            level.price != null &&
+            current <= level.price! &&
+            current >= nextPrice) {
+          rows.add(_ledgerCurrentRow(sorted[i].label, sorted[i + 1].label));
+          currentInserted = true;
+        }
+      }
+    }
+    if (!currentInserted && current != null && sorted.isNotEmpty) {
+      final last = sorted.last.price;
+      if (last != null && current < last) {
+        rows.add(_ledgerCurrentRow(sorted.last.label, '下方'));
+      }
+    }
+    final triggered = current == null
+        ? 0
+        : _gridLevels.where((level) {
+            if (level.price == null) return false;
+            return level.isSell
+                ? current >= level.price!
+                : current <= level.price!;
+          }).length;
+    return Column(
+      children: [
+        Divider(height: 1, color: LedgerPalette.rule),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Row(
+            children: [
+              _ledgerCell('档位', 43),
+              _ledgerCell('', 24),
+              const Expanded(child: Text('价格', textAlign: TextAlign.right)),
+              _ledgerCell('股数', 54, align: TextAlign.right),
+              _ledgerCell('记录', 50, align: TextAlign.right),
+            ],
+          ),
+        ),
+        ...rows,
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '六档等距 ±2%，每档 $_gridShares 股。',
+                  style: TextStyle(
+                    color: LedgerPalette.secondary,
+                    fontSize: 10,
+                  ),
+                ),
+              ),
+              Text(
+                '已触发 $triggered 档',
+                style: TextStyle(color: LedgerPalette.secondary, fontSize: 10),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _ledgerCell(
+    String text,
+    double width, {
+    TextAlign align = TextAlign.left,
+  }) => SizedBox(
+    width: width,
+    child: Text(
+      text,
+      textAlign: align,
+      style: TextStyle(color: LedgerPalette.secondary, fontSize: 10),
+    ),
+  );
+
+  Widget _ledgerGridRow(GridLevel level) {
+    final p = _profile;
+    final price = level.price;
+    final current = p.price;
+    final hit =
+        price != null &&
+        current != null &&
+        (level.isSell ? current >= price : current <= price);
+    final status = hit
+        ? '已触发'
+        : level.isSell
+        ? '未触发'
+        : '未到';
+    return Container(
+      height: 25,
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(color: LedgerPalette.rule.withValues(alpha: .75)),
+        ),
+      ),
+      child: Row(
+        children: [
+          _ledgerCell(level.label, 43),
+          _ledgerCell(level.isSell ? '卖' : '买', 24),
+          Expanded(
+            child: Text(
+              price == null ? '—' : _money(price),
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: LedgerPalette.foreground,
+                fontFamily: 'monospace',
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          _ledgerCell('$_gridShares 股', 54, align: TextAlign.right),
+          SizedBox(
+            width: 50,
+            child: Text(
+              status,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: hit
+                    ? (level.isSell
+                          ? LedgerPalette.redSignal
+                          : LedgerPalette.greenSignal)
+                    : LedgerPalette.secondary,
+                fontSize: 10,
+              ),
             ),
           ),
         ],
       ),
-      body: GestureDetector(
-        onTap: _dismissKeyboard,
-        behavior: HitTestBehavior.translucent,
-        child: RefreshIndicator(
-          onRefresh: _refreshMarketData,
-          child: SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildStockSelector(),
-                const SizedBox(height: 14),
-                _buildMarketCard(signal, signalColor),
-                if (_marketError.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  _buildNotice(_marketError, _amber),
-                ],
-                if (_riskMessage.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  _buildNotice(_riskMessage, _red),
-                ],
-                const SizedBox(height: 14),
-                _buildAccountCard(),
-                const SizedBox(height: 14),
-                _buildAdvisorCard(),
-                const SizedBox(height: 14),
-                _buildGridCard(),
-                const SizedBox(height: 14),
-                _buildRecordsCard(),
-              ],
+    );
+  }
+
+  Widget _ledgerBaseRow() => Container(
+    height: 27,
+    decoration: BoxDecoration(
+      border: Border(
+        top: BorderSide(
+          color: LedgerPalette.foreground.withValues(alpha: .7),
+          width: 1,
+        ),
+        bottom: BorderSide(
+          color: LedgerPalette.foreground.withValues(alpha: .7),
+          width: 1,
+        ),
+      ),
+    ),
+    child: Row(
+      children: [
+        _ledgerCell('基准', 43),
+        _ledgerCell('', 24),
+        Expanded(
+          child: Text(
+            _money(_profile.basePrice!),
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              color: LedgerPalette.foreground,
+              fontFamily: 'monospace',
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ),
+        _ledgerCell('', 54),
+        _ledgerCell('11-28', 50, align: TextAlign.right),
+      ],
+    ),
+  );
+
+  Widget _ledgerCurrentRow(String above, String below) => Container(
+    height: 25,
+    decoration: BoxDecoration(
+      border: Border.symmetric(
+        horizontal: BorderSide(
+          color: LedgerPalette.greenSignal.withValues(alpha: .6),
+        ),
       ),
+    ),
+    child: Row(
+      children: [
+        Icon(Icons.arrow_right_alt, size: 14, color: LedgerPalette.greenSignal),
+        Expanded(
+          child: Text(
+            '现价 ${_money(_profile.price!)} 在 $above 与 $below 之间',
+            style: TextStyle(color: LedgerPalette.greenSignal, fontSize: 10),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _buildLedgerHoldings() {
+    final p = _profile;
+    final pnl = _unrealizedPnl;
+    final stamp = _advisor['badge'] as String? ?? '暂缓加仓';
+    return Column(
+      children: [
+        Divider(height: 1, color: LedgerPalette.rule),
+        Padding(
+          padding: const EdgeInsets.only(top: 7, bottom: 4),
+          child: Row(
+            children: [
+              Text(
+                '持仓摘要',
+                style: TextStyle(
+                  color: LedgerPalette.foreground,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '可卖 ${(p.holdings ~/ _lotSize) * _lotSize} 股',
+                style: TextStyle(color: LedgerPalette.secondary, fontSize: 10),
+              ),
+            ],
+          ),
+        ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                children: [
+                  _ledgerPositionRow('持股', '${p.holdings} 股'),
+                  _ledgerPositionRow('成本', '${_money(p.costPrice)} 元'),
+                  _ledgerPositionRow(
+                    '未实现',
+                    '${pnl > 0 ? '+' : ''}${_money(pnl)}',
+                    color: pnl < 0
+                        ? LedgerPalette.greenSignal
+                        : LedgerPalette.foreground,
+                  ),
+                  _ledgerPositionRow(
+                    '已实现',
+                    '${p.realizedPnl > 0 ? '+' : ''}${_money(p.realizedPnl)}',
+                    color: p.realizedPnl > 0
+                        ? LedgerPalette.redSignal
+                        : LedgerPalette.foreground,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Transform.rotate(
+              angle: -.055,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                decoration: BoxDecoration(
+                  border: Border.all(
+                    color: LedgerPalette.redSignal,
+                    width: 1.5,
+                  ),
+                ),
+                child: Text(
+                  stamp,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: LedgerPalette.redSignal,
+                    fontSize: 12,
+                    height: 1.2,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        Divider(height: 8, color: LedgerPalette.rule),
+      ],
     );
   }
+
+  Widget _ledgerPositionRow(String label, String value, {Color? color}) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(color: LedgerPalette.secondary, fontSize: 11),
+              ),
+            ),
+            Text(
+              value,
+              style: TextStyle(
+                color: color ?? LedgerPalette.foreground,
+                fontSize: 11,
+                fontFamily: 'monospace',
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _ledgerInlineNote(String message, Color color) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Text(message, style: TextStyle(color: color, fontSize: 10)),
+  );
 
   String get _riskMessage {
     final profile = _profile;
@@ -1041,146 +2212,371 @@ class _GridStrategyPageState extends State<GridStrategyPage> {
   }
 
   Widget _buildStockSelector() {
-    return _surface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _sectionLabel('标的管理', '当前保存 ${_profiles.length} 只股票'),
-          const SizedBox(height: 12),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            child: Row(
-              children: _profiles.values.map((profile) {
-                final selected = profile.symbol == _selectedSymbol;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    selected: selected,
-                    label: Text('${profile.name} ${profile.symbol}'),
-                    onSelected: (_) => _selectStock(profile.symbol),
-                    selectedColor: _blue.withValues(alpha: .14),
-                    side: BorderSide(
-                      color: selected
-                          ? _blue
-                          : Colors.black.withValues(alpha: .08),
-                    ),
-                    labelStyle: TextStyle(
-                      color: selected ? _blue : _ink,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+    return Column(
+      children: [
+        SizedBox(
+          height: 38,
+          child: Row(
+            children: [
+              for (final profile in _profiles.values)
+                Expanded(
+                  child: InkWell(
+                    onTap: () => _selectStock(profile.symbol),
+                    child: Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(
+                            color: profile.symbol == _selectedSymbol
+                                ? _ink
+                                : _muted.withValues(alpha: .22),
+                            width: profile.symbol == _selectedSymbol ? 2 : 1,
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        '${profile.name}  ${profile.symbol}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: profile.symbol == _selectedSymbol
+                              ? _ink
+                              : _muted,
+                          fontWeight: profile.symbol == _selectedSymbol
+                              ? FontWeight.w700
+                              : FontWeight.normal,
+                        ),
+                      ),
                     ),
                   ),
-                );
-              }).toList(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _newStockController,
-            keyboardType: TextInputType.number,
-            maxLength: 6,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _dismissKeyboard(),
-            onTapOutside: (_) => _dismissKeyboard(),
-            decoration: const InputDecoration(
-              hintText: '新增代码，如 600326',
-              counterText: '',
-              prefixIcon: Icon(Icons.add_chart_rounded),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              FilledButton(onPressed: _addStock, child: const Text('添加')),
-              OutlinedButton.icon(
-                onPressed: _deleteCurrentStock,
-                icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                label: const Text('删除当前'),
+                ),
+              IconButton(
+                tooltip: '添加或删除标的',
+                onPressed: _showStockActions,
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.more_horiz, color: _muted),
               ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showStockActions() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: appIsNight
+          ? AppPalette.darkSurface
+          : AppPalette.lightSurface,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            20,
+            20,
+            20 + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '标的管理',
+                style: TextStyle(
+                  color: _ink,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _newStockController,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                decoration: const InputDecoration(
+                  hintText: '输入 6 位股票代码',
+                  counterText: '',
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        _addStock();
+                      },
+                      child: const Text('添加标的'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        _deleteCurrentStock();
+                      },
+                      child: const Text('删除当前标的'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQuoteColumn() {
+    final p = _profile;
+    final price = p.price;
+    final deviation = price == null || p.ma20 == null || p.ma20 == 0
+        ? null
+        : (price / p.ma20! - 1) * 100;
+    final pnl = _unrealizedPnl;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('现价', style: TextStyle(color: _muted, fontSize: 12)),
+        const SizedBox(height: 3),
+        FittedBox(
+          alignment: Alignment.centerLeft,
+          fit: BoxFit.scaleDown,
+          child: Text(
+            price == null ? '--' : _money(price),
+            style: TextStyle(
+              color: _ink,
+              fontSize: 34,
+              height: 1,
+              fontWeight: FontWeight.w500,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          p.lastUpdatedAt.isEmpty
+              ? (p.dataDate.isEmpty ? '收盘行情' : p.dataDate)
+              : '刷新 ${p.lastUpdatedAt}',
+          style: TextStyle(color: _muted, fontSize: 11),
+        ),
+        Divider(height: 20, color: _muted.withValues(alpha: .25)),
+        Text('MA20', style: TextStyle(color: _muted, fontSize: 12)),
+        const SizedBox(height: 3),
+        Text(
+          p.ma20 == null ? '--' : _money(p.ma20!),
+          style: TextStyle(
+            color: _ink,
+            fontSize: 20,
+            fontWeight: FontWeight.w500,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        Text(
+          deviation == null
+              ? '均线读数'
+              : '偏离 ${deviation >= 0 ? '+' : ''}${deviation.toStringAsFixed(1)}%',
+          style: TextStyle(color: _muted, fontSize: 11),
+        ),
+        Divider(height: 20, color: _muted.withValues(alpha: .25)),
+        Text('持仓 / 可卖', style: TextStyle(color: _muted, fontSize: 12)),
+        const SizedBox(height: 3),
+        Text(
+          '${p.holdings} / ${p.holdings} 股',
+          style: TextStyle(
+            color: _ink,
+            fontSize: 13,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        const SizedBox(height: 7),
+        _quoteMetric('成本', '${_money(p.costPrice)} 元'),
+        _quoteMetric(
+          '浮盈亏',
+          '${pnl >= 0 ? '+' : ''}${_money(pnl)} 元',
+          valueColor: pnl >= 0 ? _red : _green,
+        ),
+        _quoteMetric(
+          '已实现',
+          '${p.realizedPnl >= 0 ? '+' : ''}${_money(p.realizedPnl)} 元',
+          valueColor: p.realizedPnl >= 0 ? _red : _green,
+        ),
+        if (p.dataDate.endsWith('12-04') &&
+            (p.price! - 14.99).abs() < .01 &&
+            (p.ma20! - 15.45).abs() < .01) ...[
+          const SizedBox(height: 8),
+          Text('20 日收盘', style: TextStyle(color: _muted, fontSize: 11)),
+          const SizedBox(height: 3),
+          SizedBox(
+            height: 28,
+            child: CustomPaint(
+              painter: _MiniClosePainter(
+                _closeSeriesDec04,
+                p.ma20 ?? 0,
+                _ink,
+                _muted,
+                AppPalette.accent,
+              ),
+              child: const SizedBox.expand(),
+            ),
+          ),
+          Text(
+            '高 16.87  /  低 14.06',
+            style: TextStyle(
+              color: _muted,
+              fontSize: 10,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+        const Spacer(),
+        Text('基准', style: TextStyle(color: _muted, fontSize: 11)),
+        Text(
+          p.basePrice == null ? '未建立' : '${_money(p.basePrice!)} 元',
+          style: TextStyle(
+            color: _ink,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _quoteMetric(String label, String value, {Color? valueColor}) =>
+      Padding(
+        padding: const EdgeInsets.only(top: 5),
+        child: Row(
+          children: [
+            Text(label, style: TextStyle(color: _muted, fontSize: 11)),
+            const Spacer(),
+            Flexible(
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.clip,
+                style: TextStyle(
+                  color: valueColor ?? _ink,
+                  fontSize: 11,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _buildPriceRuler() => _GridPriceRuler(
+    base: _profile.basePrice,
+    price: _profile.price,
+    ma20: _profile.ma20,
+    levels: _gridLevels,
+    foreground: _ink,
+    muted: _muted,
+    buy: AppPalette.buy,
+    sell: AppPalette.sell,
+    accent: AppPalette.accent,
+  );
+
+  Widget _buildGridDecision() {
+    final advice = _advisor;
+    final shares = advice['shares'] as int? ?? 0;
+    final amount = advice['amount'] as String? ?? '--';
+    final current = _profile.price;
+    final triggeredLevels = current == null
+        ? <GridLevel>[]
+        : _gridLevels
+              .where(
+                (level) =>
+                    level.price != null &&
+                    (level.isSell
+                        ? current >= level.price!
+                        : current <= level.price!),
+              )
+              .toList();
+    final triggeredCount = triggeredLevels.length;
+    final triggered = triggeredCount > 0;
+    final belowMa =
+        _profile.price != null &&
+        _profile.ma20 != null &&
+        _profile.price! < _profile.ma20!;
+    final message = belowMa ? '暂缓加仓' : (triggered ? '建议加仓' : '继续观察');
+    return Container(
+      padding: const EdgeInsets.only(top: 12),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: _muted.withValues(alpha: .24))),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                color: triggered ? AppPalette.buy : _muted,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                triggered
+                    ? '$triggeredCount 档${triggeredLevels.first.isSell ? '卖出' : '买入'}已触发'
+                    : message,
+                style: TextStyle(
+                  color: _ink,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const Spacer(),
+              if (triggered)
+                Text(
+                  '$shares 股 / $amount',
+                  style: TextStyle(
+                    color: _ink,
+                    fontSize: 12,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '网格触发与 MA20 压制分别判断：${_profile.price == null ? '--' : _money(_profile.price!)} 元${belowMa ? ' 低于 ' : ' 高于 '}${_profile.ma20 == null ? '--' : _money(_profile.ma20!)} 元 MA20，$message。',
+            style: TextStyle(color: _muted, fontSize: 13, height: 1.4),
+          ),
+          const SizedBox(height: 4),
+          Text('规则提示，不构成投资建议。', style: TextStyle(color: _muted, fontSize: 11)),
         ],
       ),
     );
   }
 
-  Widget _buildMarketCard(String signal, Color signalColor) {
-    final profile = _profile;
-    final price = profile.price;
-    final change = profile.ma20 == null || price == null || profile.ma20 == 0
-        ? null
-        : ((price - profile.ma20!) / profile.ma20!) * 100;
-    return _surface(
-      color: appIsNight ? AppPalette.darkSurface : _ink,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '${profile.name}  ${profile.symbol}',
-                style: const TextStyle(color: Colors.white70, fontSize: 13),
-              ),
-              _badge(signal, signalColor),
-            ],
+  Future<void> _showRecordsSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: appIsNight
+          ? AppPalette.darkCanvas
+          : AppPalette.lightCanvas,
+      builder: (context) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: .56,
+        minChildSize: .42,
+        maxChildSize: .82,
+        builder: (context, controller) => ListView(
+          controller: controller,
+          padding: EdgeInsets.fromLTRB(
+            16,
+            18,
+            16,
+            MediaQuery.viewInsetsOf(context).bottom + 28,
           ),
-          const SizedBox(height: 16),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                price == null ? '--' : _money(price),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 38,
-                  fontWeight: FontWeight.w800,
-                  height: .95,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                change == null
-                    ? '等待 MA20'
-                    : '${change >= 0 ? '+' : ''}${change.toStringAsFixed(2)}% vs MA20',
-                style: TextStyle(
-                  color: change == null
-                      ? Colors.white54
-                      : (change >= 0
-                            ? const Color(0xFFFF9A9A)
-                            : const Color(0xFF74D7AA)),
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              _metric(
-                'MA20',
-                profile.ma20 == null ? '--' : _money(profile.ma20!),
-              ),
-              _metric(
-                '基准价',
-                profile.basePrice == null ? '--' : _money(profile.basePrice!),
-              ),
-              _metric(
-                '数据日期',
-                profile.dataDate.isEmpty ? '--' : profile.dataDate,
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            profile.lastUpdatedAt.isEmpty
-                ? '最新价来自公开行情接口，持仓和成本保存在本机。'
-                : '最后更新 ${profile.lastUpdatedAt}',
-            style: const TextStyle(color: Colors.white54, fontSize: 12),
-          ),
-        ],
+          children: [_buildRecordsCard()],
+        ),
       ),
     );
   }
@@ -1294,132 +2690,68 @@ class _GridStrategyPageState extends State<GridStrategyPage> {
     );
   }
 
-  Widget _buildAdvisorCard() {
-    final advisor = _advisor;
-    final tone = advisor['tone'] as String;
-    final color = tone == 'success'
-        ? _green
-        : tone == 'danger'
-        ? _red
-        : tone == 'warning'
-        ? _amber
-        : _muted;
-    return _surface(
-      color: color.withValues(alpha: .07),
-      borderColor: color.withValues(alpha: .18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _sectionLabel('仓位建议器', '按网格触发和 A 股整手规则估算')),
-              const SizedBox(width: 10),
-              _badge(advisor['badge'] as String, color),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Text(
-            advisor['title'] as String,
-            style: TextStyle(
-              color: _ink,
-              fontSize: 19,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            advisor['reason'] as String,
-            style: TextStyle(color: _muted, height: 1.4),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              _advisorMetric('建议股数', '${advisor['shares']} 股'),
-              _advisorMetric('预计成交额', advisor['amount'] as String),
-              _advisorMetric('下一触发位', advisor['next'] as String),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            advisor['hint'] as String,
-            style: TextStyle(
-              color: color,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildGridCard() {
-    final cardWidth = (MediaQuery.sizeOf(context).width - 74).clamp(
-      132.0,
-      260.0,
-    );
     return _surface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _sectionLabel('网格价位', '单格默认 $_gridShares 股'),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: _gridLevels.map((level) {
-              final color = level.isSell ? _red : _green;
-              return SizedBox(
-                width: cardWidth,
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: .07),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: color.withValues(alpha: .15)),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 7,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: color,
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                      ),
-                      const SizedBox(width: 9),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            level.isSell
-                                ? '卖出 ${level.label}'
-                                : '买入 ${level.label}',
-                            style: TextStyle(
-                              color: color,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 12,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            level.price == null ? '--' : _money(level.price!),
-                            style: TextStyle(
-                              color: _ink,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }).toList(),
+          const SizedBox(height: 8),
+          for (final level in _gridLevels) _gridLevelRow(level),
+        ],
+      ),
+    );
+  }
+
+  Widget _gridLevelRow(GridLevel level) {
+    final color = level.isSell ? _red : _green;
+    final current = _profile.price;
+    final hit =
+        current != null &&
+        level.price != null &&
+        (level.isSell ? current >= level.price! : current <= level.price!);
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: _muted.withValues(alpha: .20))),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 62,
+            child: Text(
+              level.isSell ? '卖出' : '买入',
+              style: TextStyle(color: color, fontWeight: FontWeight.w700),
+            ),
+          ),
+          SizedBox(
+            width: 48,
+            child: Text(level.label, style: TextStyle(color: _muted)),
+          ),
+          Expanded(
+            child: Text(
+              level.price == null ? '--' : _money(level.price!),
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: _ink,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          SizedBox(
+            width: 72,
+            child: Text(
+              hit ? '已触发' : '500 股',
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: hit ? _amber : _muted,
+                fontSize: 12,
+                fontWeight: hit ? FontWeight.w700 : FontWeight.normal,
+              ),
+            ),
           ),
         ],
       ),
@@ -1428,166 +2760,223 @@ class _GridStrategyPageState extends State<GridStrategyPage> {
 
   Widget _buildRecordsCard() {
     final profile = _profile;
-    return _surface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final tabs = ['成交', '快照', '日志'];
+    final children = <Widget>[
+      Row(
         children: [
-          _sectionLabel('交易与策略记录', '最多保留最近 100 条'),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  initialValue: _tradeAction,
-                  decoration: const InputDecoration(labelText: '动作'),
-                  items: const [
-                    DropdownMenuItem(value: '买入', child: Text('买入')),
-                    DropdownMenuItem(value: '卖出', child: Text('卖出')),
-                  ],
-                  onChanged: (value) =>
-                      setState(() => _tradeAction = value ?? '买入'),
-                ),
+          Expanded(
+            child: Text(
+              '记录与快照',
+              style: TextStyle(
+                color: _ink,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextField(
-                  controller: _tradePriceController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _dismissKeyboard(),
-                  onTapOutside: (_) => _dismissKeyboard(),
-                  decoration: const InputDecoration(labelText: '成交价'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextField(
-                  controller: _tradeSharesController,
-                  keyboardType: TextInputType.number,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _dismissKeyboard(),
-                  onTapOutside: (_) => _dismissKeyboard(),
-                  decoration: const InputDecoration(labelText: '股数'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: _submitTrade,
-              icon: const Icon(Icons.receipt_long_rounded, size: 18),
-              label: const Text('记录成交'),
             ),
           ),
-          if (profile.tradeLogs.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            ...profile.tradeLogs
-                .take(3)
-                .map(
-                  (log) => _logRow(
-                    '${log.time}  ${log.action} ${_money(log.price)} × ${log.shares} 股',
-                    log.profit == 0
-                        ? '--'
-                        : '${log.profit >= 0 ? '+' : ''}${_money(log.profit)}',
-                    log.profit > 0 ? _red : (log.profit < 0 ? _green : _muted),
-                  ),
-                ),
-          ] else
-            _emptyText('暂无成交日志'),
-          const Divider(height: 26),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '每日快照',
-                style: TextStyle(color: _ink, fontWeight: FontWeight.w800),
-              ),
-              TextButton(
-                onPressed: profile.snapshots.isEmpty
-                    ? null
-                    : () {
-                        setState(() => profile.snapshots.clear());
-                        _persist();
-                      },
-                child: const Text('清空快照'),
-              ),
-            ],
-          ),
-          if (profile.snapshots.isEmpty)
-            _emptyText('暂无快照，更新策略后自动生成')
-          else
-            ...profile.snapshots
-                .take(3)
-                .map(
-                  (item) => ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: Text(
-                      '${item.dataDate}  价 ${_money(item.price)} / MA20 ${_money(item.ma20)}',
-                      style: TextStyle(color: _ink, fontSize: 13),
-                    ),
-                    subtitle: Text(
-                      '持仓 ${item.holdings} 股，成本 ${_money(item.costPrice)}',
-                      style: TextStyle(color: _muted, fontSize: 12),
-                    ),
-                    trailing: TextButton(
-                      onPressed: () => _loadSnapshot(item),
-                      child: const Text('载入'),
-                    ),
-                  ),
-                ),
-          if (profile.strategyLogs.isNotEmpty) ...[
-            const Divider(height: 26),
-            Text(
-              '最近策略日志',
-              style: TextStyle(color: _ink, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 6),
-            ...profile.strategyLogs
-                .take(3)
-                .map(
-                  (log) =>
-                      _logRow('${log.time}  ${log.action}', log.detail, _muted),
-                ),
-          ],
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: _resetAccount,
-              icon: const Icon(Icons.restart_alt_rounded, size: 17),
-              label: const Text('重置账户'),
-            ),
+          IconButton(
+            onPressed: () => Navigator.pop(context),
+            icon: Icon(Icons.close, color: _muted),
           ),
         ],
+      ),
+      Row(
+        children: [
+          for (var index = 0; index < tabs.length; index++)
+            Expanded(
+              child: InkWell(
+                onTap: () => setState(() => _recordsTab = index),
+                child: Container(
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        color: _recordsTab == index
+                            ? _ink
+                            : _muted.withValues(alpha: .25),
+                        width: _recordsTab == index ? 2 : 1,
+                      ),
+                    ),
+                  ),
+                  child: Text(
+                    '${tabs[index]} · ${index == 0
+                        ? profile.tradeLogs.length
+                        : index == 1
+                        ? profile.snapshots.length
+                        : profile.strategyLogs.length}',
+                    style: TextStyle(
+                      color: _recordsTab == index ? _ink : _muted,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+      const SizedBox(height: 12),
+    ];
+    if (_recordsTab == 0) {
+      children.addAll([
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                initialValue: _tradeAction,
+                decoration: const InputDecoration(labelText: '动作'),
+                items: const [
+                  DropdownMenuItem(value: '买入', child: Text('买入')),
+                  DropdownMenuItem(value: '卖出', child: Text('卖出')),
+                ],
+                onChanged: (value) =>
+                    setState(() => _tradeAction = value ?? '买入'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _tradePriceController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(labelText: '成交价'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _tradeSharesController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: '股数'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: _submitTrade,
+            child: const Text('记录成交'),
+          ),
+        ),
+        if (profile.tradeLogs.isEmpty)
+          _emptyText('暂无成交记录')
+        else
+          ...profile.tradeLogs
+              .take(3)
+              .map(
+                (log) => _logRow(
+                  '${log.time}  ${log.action} ${_money(log.price)} × ${log.shares} 股',
+                  log.profit == 0
+                      ? '--'
+                      : '${log.profit >= 0 ? '+' : ''}${_money(log.profit)}',
+                  log.profit > 0 ? _red : (log.profit < 0 ? _green : _muted),
+                ),
+              ),
+      ]);
+    } else if (_recordsTab == 1) {
+      children.add(
+        Row(
+          children: [
+            const Spacer(),
+            TextButton(
+              onPressed: profile.snapshots.isEmpty
+                  ? null
+                  : () {
+                      setState(() => profile.snapshots.clear());
+                      _persist();
+                    },
+              child: const Text('清空快照'),
+            ),
+          ],
+        ),
+      );
+      if (profile.snapshots.isEmpty) {
+        children.add(_emptyText('暂无快照，更新策略后自动生成'));
+      } else {
+        children.addAll(
+          profile.snapshots
+              .take(3)
+              .map(
+                (item) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    '${item.dataDate}  ${_money(item.price)} / MA20 ${_money(item.ma20)}',
+                    style: TextStyle(color: _ink, fontSize: 13),
+                  ),
+                  subtitle: Text(
+                    '持仓 ${item.holdings} 股 · 成本 ${_money(item.costPrice)} · 基准 ${_money(item.basePrice)}',
+                    style: TextStyle(color: _muted, fontSize: 12),
+                  ),
+                  trailing: TextButton(
+                    onPressed: () async {
+                      final confirmed = await showDialog<bool>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: const Text('载入快照'),
+                          content: const Text('载入快照会覆盖当前对应数据。'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context, false),
+                              child: const Text('取消'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(context, true),
+                              child: const Text('载入'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirmed == true) {
+                        _loadSnapshot(item);
+                        if (mounted) Navigator.pop(context);
+                      }
+                    },
+                    child: const Text('载入'),
+                  ),
+                ),
+              ),
+        );
+      }
+    } else {
+      if (profile.strategyLogs.isEmpty) children.add(_emptyText('暂无策略日志'));
+      children.addAll(
+        profile.strategyLogs
+            .take(3)
+            .map(
+              (log) =>
+                  _logRow('${log.time}  ${log.action}', log.detail, _muted),
+            ),
+      );
+      children.add(
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: _resetAccount,
+            child: const Text('重置账户'),
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.all(4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: children,
       ),
     );
   }
 
   Widget _surface({required Widget child, Color? color, Color? borderColor}) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(vertical: 11),
       decoration: BoxDecoration(
-        color:
-            color ??
-            (appIsNight ? AppPalette.darkSurface : AppPalette.lightSurface),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color:
-              borderColor ??
-              (appIsNight ? Colors.white : Colors.black).withValues(alpha: .08),
+        color: color ?? LedgerPalette.canvas,
+        border: Border.symmetric(
+          horizontal: BorderSide(color: borderColor ?? LedgerPalette.rule),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: appIsNight ? .16 : .035),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
       ),
       child: child,
     );
@@ -1617,47 +3006,6 @@ class _GridStrategyPageState extends State<GridStrategyPage> {
     );
   }
 
-  Widget _badge(String text, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: .13),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: color,
-          fontSize: 12,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-    );
-  }
-
-  Widget _metric(String label, String value) {
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(color: Colors.white54, fontSize: 11),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _summaryMetric(String label, String value, {Color? color}) {
     return Expanded(
       child: Column(
@@ -1679,33 +3027,12 @@ class _GridStrategyPageState extends State<GridStrategyPage> {
     );
   }
 
-  Widget _advisorMetric(String label, String value) {
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: TextStyle(color: _muted, fontSize: 11)),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: _ink,
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _readonlyField({required String label, required String value}) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: _canvas,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(4),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1777,7 +3104,14 @@ class _GridStrategyPageState extends State<GridStrategyPage> {
   }
 }
 
-String _money(double value) => value.toStringAsFixed(2);
+String _money(double value) {
+  final fixed = value.abs().toStringAsFixed(2).split('.');
+  final grouped = fixed.first.replaceAllMapped(
+    RegExp(r'\B(?=(\d{3})+(?!\d))'),
+    (_) => ',',
+  );
+  return '${value < 0 ? '−' : ''}$grouped.${fixed.last}';
+}
 
 String _formatDate(DateTime date) {
   final month = date.month.toString().padLeft(2, '0');

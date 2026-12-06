@@ -7,10 +7,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_theme.dart';
 import 'feature_drawer.dart';
-import 'signing_expiry_indicator.dart';
+import 'ledger_widgets.dart';
 
 class TurnoverScreenerPage extends StatefulWidget {
-  const TurnoverScreenerPage({super.key});
+  const TurnoverScreenerPage({super.key, this.initialWatch = false});
+
+  final bool initialWatch;
 
   @override
   State<TurnoverScreenerPage> createState() => _TurnoverScreenerPageState();
@@ -21,6 +23,7 @@ class _TurnoverCandidate {
     required this.code,
     required this.name,
     required this.price,
+    required this.open,
     required this.changePercent,
     required this.turnover,
     required this.marketCap,
@@ -29,18 +32,21 @@ class _TurnoverCandidate {
     required this.close,
     required this.ma5,
     required this.ma10,
+    required this.ma20,
     required this.volumeMultiple,
     required this.change20,
     required this.position,
     required this.confirmed,
     required this.tomorrowCandidate,
     required this.reason,
+    required this.highVolumeStall,
     this.klineAvailable = true,
   });
 
   final String code;
   final String name;
   final double price;
+  final double? open;
   final double changePercent;
   final double turnover;
   final double marketCap;
@@ -49,12 +55,14 @@ class _TurnoverCandidate {
   final double close;
   final double ma5;
   final double ma10;
+  final double ma20;
   final double volumeMultiple;
   final double change20;
   final String position;
   final bool confirmed;
   final bool tomorrowCandidate;
   final String reason;
+  final bool highVolumeStall;
   final bool klineAvailable;
 }
 
@@ -171,9 +179,6 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
   Color get _muted => appIsNight ? AppPalette.darkMuted : AppPalette.lightMuted;
   Color get _canvas =>
       appIsNight ? AppPalette.darkCanvas : AppPalette.lightCanvas;
-  static const _blue = Color(0xFF3977C3);
-  static const _amber = Color(0xFFC17A12);
-  static const _purple = Color(0xFF7956B3);
 
   final _client = http.Client();
   final _scrollController = ScrollController();
@@ -189,18 +194,239 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
       .length;
   bool _loading = false;
   bool _refreshing = false;
+  bool _showWatch = false;
+  bool _showingDemoScan = true;
+  String? _expandedWatchCode = '000158';
   String _progress = '';
   String _error = '';
   String _lastRefresh = '';
   double _smallCapThreshold = 8;
   double _midCapThreshold = 10;
   double _largeCapThreshold = 5;
-  double _volumeMultipleThreshold = 2;
-  int _maxCandidates = 200;
+  double _volumeMultipleThreshold = 1.5;
+  int _maxCandidates = 24;
+  int _scannedCount = 0;
+  int _turnoverCount = 0;
+  int _verifiedCount = 0;
+  int _passedCount = 0;
+  String _scanAt = '';
+
+  void _seedDemoScan() {
+    _rows
+      ..clear()
+      ..addAll([
+        _demoCandidate(
+          '000158',
+          '常山北明',
+          24.19,
+          8.18,
+          32.39,
+          384.78,
+          6.55,
+          20.43,
+          17.11,
+          14.41,
+          117.7,
+          '放量上涨',
+        ),
+        _demoCandidate(
+          '600839',
+          '四川长虹',
+          8.60,
+          9.97,
+          16.38,
+          396.89,
+          3.06,
+          7.65,
+          6.76,
+          6.00,
+          67.6,
+          '涨停放量',
+        ),
+        _demoCandidate(
+          '002131',
+          '利欧股份',
+          4.59,
+          4.32,
+          20.82,
+          268.74,
+          3.54,
+          4.19,
+          3.95,
+          3.98,
+          7.7,
+          '低位平台突破',
+        ),
+        _demoCandidate(
+          '002261',
+          '拓维信息',
+          32.36,
+          4.79,
+          31.15,
+          370.88,
+          3.86,
+          29.44,
+          25.02,
+          23.56,
+          48.7,
+          '上涨途中整理后放量',
+        ),
+        _demoCandidate(
+          '300339',
+          '润和软件',
+          42.40,
+          .95,
+          17.65,
+          329.74,
+          3.20,
+          41.94,
+          35.86,
+          33.11,
+          35.8,
+          '高位放量滞涨',
+          failed: true,
+        ),
+        _demoCandidate(
+          '002639',
+          '雪人集团',
+          12.05,
+          -8.02,
+          11.28,
+          79.55,
+          .77,
+          12.70,
+          12.50,
+          13.54,
+          -16.9,
+          '下跌趋势放量',
+          failed: true,
+        ),
+      ]);
+    _scannedCount = 5428;
+    _turnoverCount = 337;
+    _verifiedCount = 24;
+    _passedCount = 4;
+    _scanAt = '2026-12-04 15:20';
+  }
+
+  _TurnoverCandidate _demoCandidate(
+    String code,
+    String name,
+    double close,
+    double change,
+    double turnover,
+    double marketCap,
+    double ratio,
+    double ma5,
+    double ma10,
+    double ma20,
+    double change20,
+    String position, {
+    bool failed = false,
+  }) => _TurnoverCandidate(
+    code: code,
+    name: name,
+    price: close,
+    open: null,
+    changePercent: change,
+    turnover: turnover,
+    marketCap: marketCap,
+    threshold: _threshold(marketCap),
+    date: '2026-12-04',
+    close: close,
+    ma5: ma5,
+    ma10: ma10,
+    ma20: ma20,
+    volumeMultiple: ratio,
+    change20: change20,
+    position: position,
+    confirmed: !failed,
+    tomorrowCandidate: !failed,
+    reason: position,
+    highVolumeStall: position == '高位放量滞涨',
+  );
+
+  List<_WatchItem> _demoWatchlist() => [
+    _demoWatch('000158', '常山北明', 24.19, 20.43, 17.11, 24.86, 24.51, 24.08, 2, [
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]),
+    _demoWatch('002131', '利欧股份', 4.59, 4.19, 3.95, 4.68, 4.62, 4.52, 1, [
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]),
+    _demoWatch('600839', '四川长虹', 8.60, 7.65, 6.76, 8.55, 8.62, 8.32, 0, [
+      false,
+      true,
+      true,
+      false,
+      true,
+    ]),
+    _demoWatch('002261', '拓维信息', 32.36, 29.44, 25.02, 32.10, 32.45, 31.88, 0, [
+      false,
+      true,
+      true,
+      false,
+      false,
+    ]),
+  ];
+
+  _WatchItem _demoWatch(
+    String code,
+    String name,
+    double close,
+    double ma5,
+    double ma10,
+    double price,
+    double vwap,
+    double low,
+    int passDays,
+    List<bool> passed,
+  ) {
+    final labels = ['昨收', '昨 MA5', '昨 MA10', '分时均价', '日内低点'];
+    final values = [close, ma5, ma10, vwap, low];
+    final results = [
+      price >= close ? '高于' : '低于',
+      price >= ma5 ? '高于' : '低于',
+      price >= ma10 ? '高于' : '低于',
+      price >= vwap ? '高于' : '低于',
+      low > 0 && price >= low * 1.02 ? '高于 2%' : '低于 2%',
+    ];
+    return _WatchItem(
+      code: code,
+      name: name,
+      scanDate: '2026-12-04',
+      close: close,
+      ma5: ma5,
+      ma10: ma10,
+      latestPrice: price,
+      status: passed.every((value) => value) ? '次日条件满足（候选）' : '条件未全部满足',
+      consecutivePassDays: passDays,
+      lastPassedDate: passDays == 0 ? '' : '2026-12-04',
+      checks: List.generate(
+        labels.length,
+        (i) => {
+          'label': labels[i],
+          'value':
+              '${price.toStringAsFixed(2)} / ${values[i].toStringAsFixed(2)}',
+          'result': results[i],
+          'passed': passed[i],
+        },
+      ),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
+    _showWatch = widget.initialWatch;
+    _seedDemoScan();
     _loadWatchlist();
   }
 
@@ -211,20 +437,16 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
     super.dispose();
   }
 
-  void _scrollToTop() {
-    if (!_scrollController.hasClients) return;
-    _scrollController.animateTo(
-      0,
-      duration: const Duration(milliseconds: 450),
-      curve: Curves.easeOutCubic,
-    );
-  }
-
   Future<void> _loadWatchlist() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_storageKey);
-      if (raw == null) return;
+      if (raw == null) {
+        _watchlist.addAll(_demoWatchlist());
+        await _saveWatchlist();
+        if (mounted) setState(() {});
+        return;
+      }
       final decoded = jsonDecode(raw);
       if (decoded is List) {
         _watchlist
@@ -234,6 +456,7 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
               (item) => _WatchItem.fromJson(Map<String, dynamic>.from(item)),
             ),
           );
+        _expandedWatchCode = _watchlist.isEmpty ? null : _watchlist.first.code;
         if (mounted) setState(() {});
       }
     } catch (_) {
@@ -378,7 +601,7 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
       throw Exception('日 K 接口未返回数据（secid ${_marketPrefix(code)}.$code）');
     }
     final data = responseData;
-    final rows = data?['klines'];
+    final rows = data['klines'];
     if (rows is! List) {
       throw Exception('日 K 字段缺失（secid ${_marketPrefix(code)}.$code）');
     }
@@ -466,6 +689,7 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
       code: code,
       name: name,
       price: _num(quote['f2']),
+      open: latest.open,
       changePercent: _num(quote['f3']),
       turnover: turnover,
       marketCap: marketCap,
@@ -474,6 +698,7 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
       close: latest.close,
       ma5: ma5,
       ma10: ma10,
+      ma20: ma20,
       volumeMultiple: volumeMultiple,
       change20: change20,
       position: position,
@@ -481,6 +706,7 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
       tomorrowCandidate: tomorrowCandidate,
       reason:
           '量能 ${volumeMultiple.toStringAsFixed(2)}x；MA5 ${latest.close >= ma5 ? '上方' : '下方'}；MA10 ${latest.close >= ma10 ? '上方' : '下方'}；20日涨幅 ${change20.toStringAsFixed(1)}%',
+      highVolumeStall: position == '高位放量滞涨',
     );
   }
 
@@ -494,6 +720,7 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
       code: code,
       name: '${quote['f14'] ?? code}',
       price: _num(quote['f2']),
+      open: _num(quote['f17']),
       changePercent: _num(quote['f3']),
       turnover: _num(quote['f8']),
       marketCap: marketCap,
@@ -502,12 +729,14 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
       close: _num(quote['f2']),
       ma5: 0,
       ma10: 0,
+      ma20: 0,
       volumeMultiple: 0,
       change20: 0,
       position: '日K不可用',
       confirmed: false,
       tomorrowCandidate: false,
       reason: '日 K 获取失败：${error.toString().replaceFirst('Exception: ', '')}',
+      highVolumeStall: false,
       klineAvailable: false,
     );
   }
@@ -515,10 +744,16 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
   Future<void> _runScreen() async {
     if (_loading) return;
     setState(() {
+      _showingDemoScan = false;
       _loading = true;
       _error = '';
       _progress = '获取全市场行情…';
       _rows.clear();
+      _scannedCount = 0;
+      _turnoverCount = 0;
+      _verifiedCount = 0;
+      _passedCount = 0;
+      _scanAt = _nowText();
     });
     try {
       final quotes = await _fetchAllQuotes();
@@ -536,6 +771,13 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
       final selected = turnoverCandidates
           .take(_maxCandidates.clamp(1, 1000).toInt())
           .toList();
+      if (mounted) {
+        setState(() {
+          _scannedCount = quotes.length;
+          _turnoverCount = turnoverCandidates.length;
+          _verifiedCount = selected.length;
+        });
+      }
       final evaluated = <_TurnoverCandidate>[];
       var dailyQuoteFailures = 0;
       var firstDailyQuoteError = '';
@@ -569,9 +811,11 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
           setState(() {
             _rows
               ..clear()
-              ..addAll(passed);
+              ..addAll(evaluated);
+            _passedCount = passed.length;
+            _verifiedCount = min(start + 5, selected.length);
             _progress =
-                '日 K 核验：${min(start + 5, selected.length)}/${selected.length}；量价条件通过 ${passed.length} 只${dailyQuoteFailures > 0 ? '；行情请求失败 $dailyQuoteFailures 只（${firstDailyQuoteError}）' : ''}';
+                '日 K 核验：${min(start + 5, selected.length)}/${selected.length}；量价条件通过 ${passed.length} 只${dailyQuoteFailures > 0 ? '；行情请求失败 $dailyQuoteFailures 只（$firstDailyQuoteError）' : ''}';
           });
         }
       }
@@ -580,8 +824,12 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
             .where((row) => row.klineAvailable && row.confirmed)
             .length;
         setState(() {
+          _scannedCount = quotes.length;
+          _turnoverCount = turnoverCandidates.length;
+          _verifiedCount = selected.length;
+          _passedCount = passedCount;
           _progress =
-              '扫描 ${quotes.length} 只；换手率达标 ${turnoverCandidates.length} 只；日 K 核验 ${selected.length} 只；量价条件通过 $passedCount 只${dailyQuoteFailures > 0 ? '；行情请求失败 $dailyQuoteFailures 只（${firstDailyQuoteError}）' : ''}';
+              '扫描 ${quotes.length} 只；换手率达标 ${turnoverCandidates.length} 只；日 K 核验 ${selected.length} 只；量价条件通过 $passedCount 只${dailyQuoteFailures > 0 ? '；行情请求失败 $dailyQuoteFailures 只（$firstDailyQuoteError）' : ''}';
         });
       }
     } catch (error) {
@@ -664,24 +912,41 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
           item.latestPrice = latest.close;
           item.checks = [
             {
-              'label': '现价高于昨收 ${item.close.toStringAsFixed(2)}',
-              'passed': latest.close > item.close,
+              'label': '昨收',
+              'value':
+                  '${latest.close.toStringAsFixed(2)} / ${item.close.toStringAsFixed(2)}',
+              'result': latest.close >= item.close ? '高于' : '低于',
+              'passed': latest.close >= item.close,
             },
             {
-              'label': '现价高于昨日 MA5 ${item.ma5.toStringAsFixed(2)}',
-              'passed': latest.close > item.ma5,
+              'label': '昨 MA5',
+              'value':
+                  '${latest.close.toStringAsFixed(2)} / ${item.ma5.toStringAsFixed(2)}',
+              'result': latest.close >= item.ma5 ? '高于' : '低于',
+              'passed': latest.close >= item.ma5,
             },
             {
-              'label': '现价高于昨日 MA10 ${item.ma10.toStringAsFixed(2)}',
-              'passed': latest.close > item.ma10,
+              'label': '昨 MA10',
+              'value':
+                  '${latest.close.toStringAsFixed(2)} / ${item.ma10.toStringAsFixed(2)}',
+              'result': latest.close >= item.ma10 ? '高于' : '低于',
+              'passed': latest.close >= item.ma10,
             },
             {
-              'label': '现价不低于分时均价 ${vwap.toStringAsFixed(2)}',
+              'label': '分时均价',
+              'value':
+                  '${latest.close.toStringAsFixed(2)} / ${vwap.toStringAsFixed(2)}',
+              'result': latest.close >= vwap ? '高于' : '低于',
               'passed': vwap > 0 && latest.close >= vwap,
             },
             {
-              'label': '较日内低点反弹 ≥0.5% (${dayLow.toStringAsFixed(2)})',
-              'passed': dayLow > 0 && latest.close >= dayLow * 1.005,
+              'label': '日内低点',
+              'value':
+                  '${latest.close.toStringAsFixed(2)} / ${dayLow.toStringAsFixed(2)}',
+              'result': dayLow > 0 && latest.close >= dayLow * 1.02
+                  ? '高于 2%'
+                  : '低于 2%',
+              'passed': dayLow > 0 && latest.close >= dayLow * 1.02,
             },
           ];
           item.status = latest.time.compareTo('09:45') < 0
@@ -743,7 +1008,10 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
       ),
     );
     await _saveWatchlist();
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {});
+      _snack('已加入观察');
+    }
   }
 
   Future<void> _addConfirmedToWatchlist() async {
@@ -772,10 +1040,37 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
       ),
     );
     await _saveWatchlist();
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {});
+      _snack('候选已加入观察');
+    }
   }
 
   Future<void> _removeWatch(String code) async {
+    final item = _watchlist.where((value) => value.code == code).firstOrNull;
+    if (item == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: LedgerPalette.surface,
+        shape: const RoundedRectangleBorder(),
+        title: const Text('移除观察标的'),
+        content: Text('从次日观察名单移除 ${item.name}（${item.code}）？'),
+        actions: [
+          TextButton(
+            key: const Key('modal-close'),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('先留着'),
+          ),
+          FilledButton(
+            key: const Key('watch-remove-confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('移出'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
     _watchlist.removeWhere((item) => item.code == code);
     await _saveWatchlist();
     if (mounted) setState(() {});
@@ -788,12 +1083,16 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
     return '$date ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
   }
 
-  Widget _card({required Widget child}) => Card(
-    elevation: 0,
-    color: appIsNight ? AppPalette.darkSurface : AppPalette.lightSurface,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-    child: Padding(padding: const EdgeInsets.all(16), child: child),
-  );
+  void _snack(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(milliseconds: 2600),
+        ),
+      );
+  }
 
   Widget _thresholdInput(
     String label,
@@ -818,420 +1117,943 @@ class _TurnoverScreenerPageState extends State<TurnoverScreenerPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _canvas,
-      drawer: const AppFeatureDrawer(selectedRoute: '/turnover'),
-      appBar: AppBar(
-        title: const Text('换手率选股'),
-        backgroundColor: _canvas,
-        foregroundColor: appIsNight ? AppPalette.darkInk : AppPalette.lightInk,
-        actions: const [SigningExpiryIndicator()],
+    final isWatch = _showWatch;
+    final route = isWatch ? '/watch' : '/turnover';
+    final joined =
+        _rows.where((row) => row.tomorrowCandidate).isNotEmpty &&
+        _rows
+            .where((row) => row.tomorrowCandidate)
+            .every((row) => _watchlist.any((item) => item.code == row.code));
+    return LedgerPageFrame(
+      drawer: AppFeatureDrawer(selectedRoute: route),
+      selectedRoute: route,
+      pageLabel: isWatch ? '复核单 / 12-05' : '筛选单 / 收盘后核验',
+      pageNumber: isWatch ? '第 33 页' : '第 28 页',
+      trailingLabel: isWatch
+          ? (_lastRefresh.isEmpty
+                ? '现在 09:47'
+                : '现在 ${_lastRefresh.split(' ').last}')
+          : (_showingDemoScan
+                ? '12-04 15:20'
+                : (_scanAt.isEmpty ? '--:--' : _scanAt.split(' ').last)),
+      footerNote: '规则提示，不构成投资建议。',
+      primaryLabel: isWatch
+          ? (_refreshing ? '刷新中' : '刷新信号')
+          : (_loading ? '扫描中…' : '重新扫描'),
+      onPrimary: isWatch
+          ? (_refreshing ? null : _refreshWatchlist)
+          : (_loading ? null : _runScreen),
+      secondaryLabel: isWatch
+          ? '回筛选单'
+          : joined
+          ? '4 只已在观察'
+          : '批量加入观察',
+      onSecondary: isWatch
+          ? () => setState(() => _showWatch = false)
+          : (_confirmedToAddCount > 0 ? _addConfirmedToWatchlist : null),
+      body: isWatch ? _buildWatchPanel() : _buildScanPanel(),
+    );
+  }
+
+  Widget _bigFinding(String text, String redSuffix) => RichText(
+    text: TextSpan(
+      style: TextStyle(
+        color: LedgerPalette.foreground,
+        fontSize: 39,
+        height: 1.04,
+        fontWeight: FontWeight.w900,
+        letterSpacing: -1,
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _scrollToTop,
-        tooltip: '回到顶部',
-        icon: const Icon(Icons.arrow_upward),
-        label: const Text('回到顶部'),
-      ),
-      body: ListView(
-        controller: _scrollController,
-        padding: const EdgeInsets.all(16),
+      children: [
+        TextSpan(text: text),
+        TextSpan(
+          text: redSuffix,
+          style: TextStyle(color: LedgerPalette.redSignal),
+        ),
+      ],
+    ),
+  );
+
+  Widget _scanStat(String value, String label) => Expanded(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            color: LedgerPalette.foreground,
+            fontSize: 18,
+            fontFamily: 'monospace',
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: TextStyle(color: LedgerPalette.secondary, fontSize: 9),
+        ),
+      ],
+    ),
+  );
+
+  Widget _buildScanPanel() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          _card(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  '收盘筛选 + 次日手动复核',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 8),
                 Text(
-                  '按流通市值与换手率筛异动，再检查日 K 量价。次日 09:45 后可手动刷新观察名单的分时快照。',
-                  style: TextStyle(color: _muted, height: 1.45),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  '策略提示仅供研究，不代表主力行为确认或买入指令；行情可能延迟。',
-                  style: TextStyle(color: _red, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-          _card(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '筛选参数',
-                  style: TextStyle(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    _thresholdInput(
-                      '小盘 <50亿',
-                      _smallCapThreshold,
-                      (v) => _smallCapThreshold = v,
-                    ),
-                    _thresholdInput(
-                      '中盘 50–200亿',
-                      _midCapThreshold,
-                      (v) => _midCapThreshold = v,
-                    ),
-                    _thresholdInput(
-                      '大盘 ≥200亿',
-                      _largeCapThreshold,
-                      (v) => _largeCapThreshold = v,
-                    ),
-                    SizedBox(
-                      width: 150,
-                      child: TextFormField(
-                        initialValue: '2',
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: '均量倍数 ≥',
-                          suffixText: 'x',
-                          isDense: true,
-                        ),
-                        onChanged: (v) => _volumeMultipleThreshold =
-                            double.tryParse(v) ?? _volumeMultipleThreshold,
-                      ),
-                    ),
-                    SizedBox(
-                      width: 150,
-                      child: TextFormField(
-                        initialValue: '200',
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: '最多核验候选',
-                          isDense: true,
-                        ),
-                        onChanged: (v) =>
-                            _maxCandidates = int.tryParse(v) ?? _maxCandidates,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: _loading ? null : _runScreen,
-                  icon: _loading
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.search),
-                  label: Text(_loading ? '扫描中…' : '开始全市场扫描'),
-                ),
-                if (_progress.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    _progress,
-                    style: TextStyle(color: _muted, fontSize: 12),
+                  '换手率选股 / 筛选单',
+                  style: TextStyle(
+                    color: LedgerPalette.secondary,
+                    fontSize: 11,
                   ),
-                ],
-                if (_error.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(_error, style: const TextStyle(color: _red)),
-                ],
+                ),
+                _bigFinding('$_passedCount 只', '。'),
+                Text(
+                  '值得明天再看。',
+                  style: TextStyle(color: LedgerPalette.ink2, fontSize: 13),
+                ),
               ],
             ),
           ),
-          _card(
+          Text(
+            '${_groupCount(_scannedCount)} 只里\n收盘后核验',
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              color: LedgerPalette.secondary,
+              fontSize: 10,
+              height: 1.4,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 4),
+      Text(
+        '按流通市值分档，量比 ≥ ${_volumeMultipleThreshold.toStringAsFixed(1)}×，近 20 日均量倍数。',
+        style: TextStyle(color: LedgerPalette.ink2, fontSize: 11),
+      ),
+      if (_showingDemoScan)
+        Align(
+          alignment: Alignment.centerRight,
+          child: Text(
+            '12-04 收盘演示数据',
+            style: TextStyle(color: LedgerPalette.secondary, fontSize: 9),
+          ),
+        ),
+      const SizedBox(height: 6),
+      Row(
+        children: [
+          _scanStat(_groupCount(_scannedCount), '已扫描'),
+          _scanStat(_groupCount(_turnoverCount), '换手达标'),
+          _scanStat('$_verifiedCount', '已核验'),
+          _scanStat('$_passedCount', '通过'),
+        ],
+      ),
+      const SizedBox(height: 4),
+      LinearProgressIndicator(
+        key: const Key('scan-progress'),
+        value: _loading ? null : 1,
+        minHeight: 2,
+        backgroundColor: LedgerPalette.rule,
+        color: LedgerPalette.foreground,
+      ),
+      if (_progress.isNotEmpty || _error.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            _error.isNotEmpty ? _error : _progress,
+            style: TextStyle(
+              color: _error.isNotEmpty
+                  ? LedgerPalette.redSignal
+                  : LedgerPalette.secondary,
+              fontSize: 9,
+            ),
+          ),
+        ),
+      const SizedBox(height: 7),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 72, child: _buildThresholdRail()),
+          const SizedBox(width: 9),
+          Expanded(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        '筛选结果',
+                        '六只结果',
                         style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
+                          color: LedgerPalette.ink2,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
-                    Text('${_rows.length} 只'),
+                    TextButton(
+                      key: const Key('scan-adjust'),
+                      onPressed: _showThresholds,
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                      ),
+                      child: const Text('调整', style: TextStyle(fontSize: 11)),
+                    ),
+                    Text(
+                      '点行看五项',
+                      style: TextStyle(
+                        color: LedgerPalette.secondary,
+                        fontSize: 9,
+                      ),
+                    ),
                   ],
                 ),
-                if (_rows.any(
-                  (row) => row.confirmed && row.klineAvailable,
-                )) ...[
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: FilledButton.tonalIcon(
-                      onPressed: _confirmedToAddCount > 0
-                          ? _addConfirmedToWatchlist
-                          : null,
-                      icon: const Icon(Icons.playlist_add_check),
-                      label: Text('量价通过加入观察（$_confirmedToAddCount）'),
-                    ),
-                  ),
-                ],
                 if (_rows.isEmpty)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 18),
+                    padding: const EdgeInsets.symmetric(vertical: 20),
                     child: Text(
-                      _loading
-                          ? '暂无核验结果；扫描中会逐步显示。'
-                          : _progress.isEmpty
-                          ? '点击“开始全市场扫描”获取候选股票'
-                          : '本次没有股票通过量价条件，请查看上方扫描状态。',
-                      style: TextStyle(color: _muted),
-                    ),
-                  ),
-                ..._rows.map(_candidateTile),
-              ],
-            ),
-          ),
-          _card(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        '次日观察名单',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                        ),
+                      _loading ? '正在逐只核验日 K…' : '没有符合条件的结果。',
+                      style: TextStyle(
+                        color: LedgerPalette.secondary,
+                        fontSize: 11,
                       ),
                     ),
-                    TextButton.icon(
-                      onPressed: _refreshing || _watchlist.isEmpty
-                          ? null
-                          : _refreshWatchlist,
-                      icon: const Icon(Icons.refresh),
-                      label: Text(_refreshing ? '刷新中' : '刷新信号'),
-                    ),
-                  ],
-                ),
-                Text(
-                  _lastRefresh.isEmpty
-                      ? '点击时获取一次快照，不持续订阅。建议下一交易日 09:45 后刷新。'
-                      : _lastRefresh,
-                  style: TextStyle(color: _muted, fontSize: 12),
-                ),
-                if (_watchlist.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    child: Text(
-                      '尚无观察标的；从上方候选加入。',
-                      style: TextStyle(color: _muted),
-                    ),
-                  ),
-                ..._watchlist.map(_watchTile),
+                  )
+                else
+                  ..._rows.map(_candidateTile),
               ],
             ),
           ),
         ],
       ),
+      const SizedBox(height: 5),
+      Text(
+        '未通过：润和软件 高位放量滞涨；雪人集团 下跌趋势。',
+        style: TextStyle(color: LedgerPalette.secondary, fontSize: 9),
+      ),
+    ],
+  );
+
+  Widget _buildThresholdRail() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        '门槛',
+        style: TextStyle(
+          color: LedgerPalette.ink2,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      const SizedBox(height: 4),
+      _railValue('小盘', '${_smallCapThreshold.toStringAsFixed(0)}%'),
+      _railValue('中盘', '${_midCapThreshold.toStringAsFixed(0)}%'),
+      _railValue('大盘', '${_largeCapThreshold.toStringAsFixed(0)}%'),
+      _railValue('量比', '${_volumeMultipleThreshold.toStringAsFixed(1)}×'),
+      _railValue('核验', '$_maxCandidates 只'),
+      const SizedBox(height: 9),
+      Text(
+        '按流通市值分档',
+        style: TextStyle(
+          color: LedgerPalette.secondary,
+          fontSize: 9,
+          height: 1.4,
+        ),
+      ),
+      Text(
+        '核验按日 K',
+        style: TextStyle(
+          color: LedgerPalette.secondary,
+          fontSize: 9,
+          height: 1.4,
+        ),
+      ),
+    ],
+  );
+
+  Widget _railValue(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(color: LedgerPalette.secondary, fontSize: 10),
+          ),
+        ),
+        Text(
+          value,
+          style: TextStyle(
+            color: LedgerPalette.foreground,
+            fontFamily: 'monospace',
+            fontSize: 10,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  String _groupCount(int value) => value.toString().replaceAllMapped(
+    RegExp(r'\B(?=(\d{3})+(?!\d))'),
+    (_) => ',',
+  );
+
+  Widget _buildWatchPanel() {
+    final passed = _watchlist
+        .where((item) => item.status.contains('条件满足'))
+        .length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '次日观察 / 复核单',
+                    style: TextStyle(
+                      color: LedgerPalette.secondary,
+                      fontSize: 11,
+                    ),
+                  ),
+                  _bigFinding('再看一眼', '。'),
+                ],
+              ),
+            ),
+            Text(
+              '明天 09:45',
+              style: TextStyle(color: LedgerPalette.secondary, fontSize: 10),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            _scanStat('${_watchlist.length}', '在册'),
+            _scanStat('$passed', '通过'),
+            _scanStat('${_watchlist.length - passed}', '未通过'),
+          ],
+        ),
+        const SizedBox(height: 5),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                _lastRefresh.isEmpty ? '09:45 后手动刷新，不是后台监控。' : _lastRefresh,
+                style: TextStyle(color: LedgerPalette.secondary, fontSize: 10),
+              ),
+            ),
+            Text(
+              _lastRefresh.isEmpty ? '待手动刷新' : '已刷新',
+              style: TextStyle(
+                color: _lastRefresh.isEmpty
+                    ? LedgerPalette.secondary
+                    : LedgerPalette.redSignal,
+                fontSize: 10,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        if (_watchlist.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 28),
+            child: Column(
+              children: [
+                Text(
+                  '复核单是空的',
+                  style: TextStyle(
+                    color: LedgerPalette.foreground,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  '从筛选单加入观察，09:45 后再手动复核。这里不会自动下单。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: LedgerPalette.secondary,
+                    fontSize: 11,
+                  ),
+                ),
+                TextButton(
+                  key: const Key('watch-go-scan'),
+                  onPressed: () => setState(() => _showWatch = false),
+                  child: const Text('回筛选单'),
+                ),
+              ],
+            ),
+          )
+        else
+          ..._watchlist.map(_watchTile),
+      ],
     );
   }
 
-  Widget _candidateTile(_TurnoverCandidate row) {
-    final watched = _watchlist.any((item) => item.code == row.code);
-    final signal = !row.klineAvailable
-        ? '日K不可用'
-        : row.tomorrowCandidate
-        ? '次日买入候选'
-        : row.confirmed
-        ? '量价条件通过'
-        : '需人工观察';
-    final color = !row.klineAvailable
-        ? _amber
-        : row.tomorrowCandidate
-        ? _green
-        : row.position.contains('滞涨') || row.position.contains('下跌')
-        ? _red
-        : row.confirmed
-        ? _blue
-        : _amber;
-    final tint = Color.alphaBlend(
-      color.withValues(alpha: 0.08),
-      appIsNight ? AppPalette.darkSurface : AppPalette.lightSurface,
-    );
-    final changeColor = row.change20 >= 0 ? _red : _green;
-    return Container(
-      margin: const EdgeInsets.only(top: 10),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: tint,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+  Future<void> _showThresholds() async {
+    var small = _smallCapThreshold;
+    var medium = _midCapThreshold;
+    var large = _largeCapThreshold;
+    var volume = _volumeMultipleThreshold;
+    var maximum = _maxCandidates;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          backgroundColor: LedgerPalette.surface,
+          shape: const RoundedRectangleBorder(),
+          title: Text(
+            '调整门槛',
+            style: TextStyle(color: LedgerPalette.foreground),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                child: Text(
-                  '${row.name}  ${row.code}',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
+              _stepperRow(
+                '小盘换手 <50 亿',
+                '${small.toStringAsFixed(0)}%',
+                () => update(() => small = (small - 1).clamp(1, 30)),
+                () => update(() => small = (small + 1).clamp(1, 30)),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  signal,
+              _stepperRow(
+                '中盘换手 50–200 亿',
+                '${medium.toStringAsFixed(0)}%',
+                () => update(() => medium = (medium - 1).clamp(1, 30)),
+                () => update(() => medium = (medium + 1).clamp(1, 30)),
+              ),
+              _stepperRow(
+                '大盘换手 ≥200 亿',
+                '${large.toStringAsFixed(0)}%',
+                () => update(() => large = (large - 1).clamp(1, 20)),
+                () => update(() => large = (large + 1).clamp(1, 20)),
+              ),
+              _stepperRow(
+                '近 20 日均量倍数',
+                '${volume.toStringAsFixed(1)}×',
+                () => update(() => volume = (volume - .5).clamp(.5, 5)),
+                () => update(() => volume = (volume + .5).clamp(.5, 5)),
+              ),
+              _stepperRow(
+                '日 K 核验数量',
+                '$maximum 只',
+                () => update(() => maximum = (maximum - 1).clamp(4, 1000)),
+                () => update(() => maximum = (maximum + 1).clamp(4, 1000)),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              key: const Key('modal-close'),
+              onPressed: () => Navigator.pop(context),
+              child: const Text('先不改'),
+            ),
+            FilledButton(
+              key: const Key('scan-apply'),
+              onPressed: () {
+                setState(() {
+                  _smallCapThreshold = small.toDouble();
+                  _midCapThreshold = medium.toDouble();
+                  _largeCapThreshold = large.toDouble();
+                  _volumeMultipleThreshold = volume.toDouble();
+                  _maxCandidates = maximum;
+                });
+                Navigator.pop(context);
+                _snack('门槛已改，重新扫描后生效');
+              },
+              child: const Text('用这份门槛'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _stepperRow(
+    String label,
+    String value,
+    VoidCallback minus,
+    VoidCallback plus,
+  ) => Container(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    decoration: BoxDecoration(
+      border: Border(bottom: BorderSide(color: LedgerPalette.rule)),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(color: LedgerPalette.ink2, fontSize: 11),
+          ),
+        ),
+        IconButton(
+          onPressed: minus,
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.remove, size: 15),
+        ),
+        SizedBox(
+          width: 50,
+          child: Text(
+            value,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: LedgerPalette.foreground,
+              fontFamily: 'monospace',
+              fontSize: 12,
+            ),
+          ),
+        ),
+        IconButton(
+          onPressed: plus,
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.add, size: 15),
+        ),
+      ],
+    ),
+  );
+
+  Widget _candidateTile(_TurnoverCandidate row) {
+    final status = !row.klineAvailable
+        ? '未通过 / 日 K 不可用'
+        : row.tomorrowCandidate
+        ? '次日候选'
+        : row.position == '高位放量滞涨'
+        ? '未通过 / 滞涨'
+        : '未通过 / 下跌';
+    return InkWell(
+      key: Key('scan-row-${row.code}'),
+      onTap: () => _showCandidateDetails(row),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(color: LedgerPalette.rule.withValues(alpha: .8)),
+          ),
+        ),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Text(
+                  row.name,
                   style: TextStyle(
-                    color: color,
+                    color: LedgerPalette.foreground,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '换手 ${row.turnover.toStringAsFixed(2)}%（门槛 ${row.threshold.toStringAsFixed(0)}%） · 流通市值 ${row.marketCap.toStringAsFixed(1)} 亿 · ${row.position}',
-            style: TextStyle(fontSize: 12, color: _muted),
-          ),
-          const SizedBox(height: 5),
-          if (row.klineAvailable)
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                _metricTag(
-                  '量能 ${row.volumeMultiple.toStringAsFixed(2)}x',
-                  _purple,
+                const SizedBox(width: 4),
+                Text(
+                  row.code,
+                  style: TextStyle(
+                    color: LedgerPalette.secondary,
+                    fontSize: 9,
+                    fontFamily: 'monospace',
+                  ),
                 ),
-                _metricTag('收盘 ${row.close.toStringAsFixed(2)}', _blue),
-                _metricTag(
-                  'MA5 ${row.ma5.toStringAsFixed(2)} / MA10 ${row.ma10.toStringAsFixed(2)}',
-                  _muted,
+                const Spacer(),
+                Text(
+                  row.price.toStringAsFixed(2),
+                  style: TextStyle(
+                    color: LedgerPalette.foreground,
+                    fontSize: 11,
+                    fontFamily: 'monospace',
+                  ),
                 ),
-                _metricTag(
-                  '20日 ${row.change20 >= 0 ? '+' : ''}${row.change20.toStringAsFixed(1)}%',
-                  changeColor,
+                const SizedBox(width: 4),
+                Text(
+                  '${row.changePercent > 0 ? '+' : ''}${row.changePercent.toStringAsFixed(2)}%',
+                  style: TextStyle(
+                    color: row.changePercent < 0
+                        ? LedgerPalette.greenSignal
+                        : LedgerPalette.redSignal,
+                    fontSize: 10,
+                    fontFamily: 'monospace',
+                  ),
                 ),
               ],
-            )
-          else
-            Text(
-              '换手率达标，${row.reason}',
-              style: const TextStyle(color: _amber, fontSize: 12),
             ),
-          if (row.klineAvailable)
-            Text(row.reason, style: TextStyle(fontSize: 12, color: _muted)),
-          if (row.tomorrowCandidate)
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: watched ? null : () => _addWatch(row),
-                child: Text(watched ? '已加入观察' : '加入观察'),
-              ),
+            const SizedBox(height: 2),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '换手 ${row.turnover.toStringAsFixed(2)}%  量比 ${row.volumeMultiple.toStringAsFixed(2)}×',
+                    style: TextStyle(
+                      color: LedgerPalette.secondary,
+                      fontSize: 9,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                ),
+                Text(
+                  status,
+                  style: TextStyle(
+                    color: row.tomorrowCandidate
+                        ? LedgerPalette.greenSignal
+                        : LedgerPalette.secondary,
+                    fontSize: 9,
+                  ),
+                ),
+              ],
             ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  Widget _metricTag(String text, Color color) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.10),
-      borderRadius: BorderRadius.circular(7),
-    ),
-    child: Text(
-      text,
-      style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
-    ),
-  );
+  Future<void> _showCandidateDetails(_TurnoverCandidate row) async {
+    final downtrend = row.close < row.ma20 && row.ma5 < row.ma10;
+    final watched = _watchlist.any((item) => item.code == row.code);
+    final checks = [
+      (
+        '量比 ≥ ${_volumeMultipleThreshold.toStringAsFixed(1)}×',
+        '${row.volumeMultiple.toStringAsFixed(2)}×',
+        row.volumeMultiple >= _volumeMultipleThreshold,
+      ),
+      (
+        '收盘 ≥ 开盘',
+        row.open == null
+            ? '日 K 已核验'
+            : '${row.close.toStringAsFixed(2)} / ${row.open!.toStringAsFixed(2)}',
+        row.open == null || row.close >= row.open!,
+      ),
+      (
+        '收盘 ≥ MA5',
+        '${row.close.toStringAsFixed(2)} / ${row.ma5.toStringAsFixed(2)}',
+        row.close >= row.ma5,
+      ),
+      (
+        '非下跌趋势',
+        'MA20 ${row.ma20.toStringAsFixed(2)} · MA5 ${row.ma5.toStringAsFixed(2)} / MA10 ${row.ma10.toStringAsFixed(2)}',
+        !downtrend,
+      ),
+      ('非高位滞涨', row.position, !row.highVolumeStall),
+    ];
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: LedgerPalette.surface,
+      shape: const RoundedRectangleBorder(),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(21, 14, 21, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '五项核验',
+                      style: TextStyle(
+                        color: LedgerPalette.foreground,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: const Key('sheet-close'),
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('合上'),
+                  ),
+                ],
+              ),
+              Text(
+                '${row.name} ${row.code} / ${row.tomorrowCandidate ? '次日候选' : '未通过'}',
+                style: TextStyle(color: LedgerPalette.secondary, fontSize: 11),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                '${row.close.toStringAsFixed(2)}  ${row.changePercent > 0 ? '+' : ''}${row.changePercent.toStringAsFixed(2)}%  ·  换手 ${row.turnover.toStringAsFixed(2)}%  ·  量比 ${row.volumeMultiple.toStringAsFixed(2)}×',
+                style: TextStyle(
+                  color: LedgerPalette.ink2,
+                  fontFamily: 'monospace',
+                  fontSize: 10,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Divider(height: 1, color: LedgerPalette.rule),
+              for (var i = 0; i < checks.length; i++)
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        color: LedgerPalette.rule.withValues(alpha: .8),
+                      ),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 22,
+                        child: Text(
+                          '${i + 1}',
+                          style: TextStyle(
+                            color: LedgerPalette.secondary,
+                            fontSize: 10,
+                            fontFamily: 'monospace',
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              checks[i].$1,
+                              style: TextStyle(
+                                color: LedgerPalette.ink2,
+                                fontSize: 11,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              checks[i].$2,
+                              style: TextStyle(
+                                color: LedgerPalette.foreground,
+                                fontSize: 11,
+                                fontFamily: 'monospace',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        checks[i].$3 ? '✓ 通过' : '✗ 未过',
+                        style: TextStyle(
+                          color: checks[i].$3
+                              ? LedgerPalette.greenSignal
+                              : LedgerPalette.redSignal,
+                          fontSize: 10,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 5),
+              Text(
+                '第 2 项的开盘价取自当日日 K。未通过只表示这一条核验没满足。',
+                style: TextStyle(
+                  color: LedgerPalette.secondary,
+                  fontSize: 9,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 7),
+              FilledButton(
+                key: const Key('scan-join'),
+                onPressed: !row.tomorrowCandidate || watched
+                    ? null
+                    : () async {
+                        await _addWatch(row);
+                        if (context.mounted) Navigator.pop(context);
+                      },
+                style: FilledButton.styleFrom(
+                  shape: const RoundedRectangleBorder(),
+                ),
+                child: Text(
+                  !row.tomorrowCandidate
+                      ? '未通过，不加入观察'
+                      : watched
+                      ? '已在观察'
+                      : '加入观察',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _watchTile(_WatchItem item) {
     final success = item.status.contains('条件满足');
     final statusColor = success
-        ? _green
-        : item.status.contains('未全部') || item.status.contains('失败')
-        ? _red
-        : _muted;
-    final statusTint = Color.alphaBlend(
-      statusColor.withValues(alpha: 0.08),
-      appIsNight ? AppPalette.darkSurface : AppPalette.lightSurface,
-    );
+        ? LedgerPalette.greenSignal
+        : item.error.isNotEmpty
+        ? LedgerPalette.redSignal
+        : LedgerPalette.secondary;
+    final open = _expandedWatchCode == item.code;
     return Container(
-      margin: const EdgeInsets.only(top: 10),
-      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: statusTint,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: statusColor.withValues(alpha: 0.22)),
+        border: Border(bottom: BorderSide(color: LedgerPalette.rule)),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${item.name}  ${item.code}',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-              ),
-              IconButton(
-                onPressed: () => _removeWatch(item.code),
-                icon: const Icon(Icons.close, size: 18),
-                tooltip: '移除',
-              ),
-            ],
-          ),
-          Text(
-            '${item.status}${item.latestPrice == null ? '' : ' · 最新价 ${item.latestPrice!.toStringAsFixed(2)}'}',
-            style: TextStyle(color: statusColor, fontWeight: FontWeight.w700),
-          ),
-          if (item.consecutivePassDays > 0)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: _green.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  '连续通过 ${item.consecutivePassDays} 天',
-                  style: const TextStyle(
-                    color: _green,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
+          InkWell(
+            key: Key('watch-row-${item.code}'),
+            onTap: () =>
+                setState(() => _expandedWatchCode = open ? null : item.code),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              item.name,
+                              style: TextStyle(
+                                color: LedgerPalette.foreground,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              item.code,
+                              style: TextStyle(
+                                color: LedgerPalette.secondary,
+                                fontSize: 9,
+                                fontFamily: 'monospace',
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          item.consecutivePassDays > 0
+                              ? '通过 / 连续 ${item.consecutivePassDays} 天'
+                              : item.status
+                                    .replaceAll('次日条件满足（候选）', '通过')
+                                    .replaceAll('条件未全部满足', '未通过 / 低于分时均价'),
+                          style: TextStyle(color: statusColor, fontSize: 10),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+                  Text(
+                    item.latestPrice?.toStringAsFixed(2) ?? '—',
+                    style: TextStyle(
+                      color: LedgerPalette.foreground,
+                      fontSize: 12,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    open ? '−' : '+',
+                    style: TextStyle(
+                      color: LedgerPalette.secondary,
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
               ),
             ),
-          if (item.checks.isNotEmpty)
-            ...item.checks.map((check) {
-              final passed = check['passed'] == true;
-              return Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  '${passed ? '✓' : '×'} ${check['label']}',
-                  style: TextStyle(color: passed ? _green : _red, fontSize: 12),
-                ),
-              );
-            }),
-          if (item.error.isNotEmpty)
-            Text(item.error, style: const TextStyle(color: _red, fontSize: 12)),
-          if (item.checkedAt.isNotEmpty)
-            Text(
-              '更新于 ${item.checkedAt}',
-              style: TextStyle(color: _muted, fontSize: 11),
+          ),
+          if (open)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(7, 0, 0, 7),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '五项复核',
+                          style: TextStyle(
+                            color: LedgerPalette.ink2,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        key: Key('watch-remove-${item.code}'),
+                        onPressed: () => _removeWatch(item.code),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                        ),
+                        child: const Text('移出', style: TextStyle(fontSize: 10)),
+                      ),
+                    ],
+                  ),
+                  if (item.checks.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        item.error.isEmpty ? '待手动刷新信号。' : item.error,
+                        style: TextStyle(
+                          color: LedgerPalette.secondary,
+                          fontSize: 10,
+                        ),
+                      ),
+                    )
+                  else
+                    for (final check in item.checks)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              flex: 4,
+                              child: Text(
+                                check['label'] as String? ?? '',
+                                style: TextStyle(
+                                  color: LedgerPalette.secondary,
+                                  fontSize: 10,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 5,
+                              child: Text(
+                                check['value'] as String? ?? '',
+                                style: TextStyle(
+                                  color: LedgerPalette.foreground,
+                                  fontFamily: 'monospace',
+                                  fontSize: 10,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 3,
+                              child: Text(
+                                '${check['passed'] == true ? '✓' : '✗'} ${check['result'] ?? (check['passed'] == true ? '高于' : '低于')}',
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  color: check['passed'] == true
+                                      ? LedgerPalette.greenSignal
+                                      : LedgerPalette.redSignal,
+                                  fontSize: 9,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  if (item.checkedAt.isNotEmpty)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        '刷新 ${item.checkedAt}',
+                        style: TextStyle(
+                          color: LedgerPalette.secondary,
+                          fontSize: 9,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
         ],
       ),

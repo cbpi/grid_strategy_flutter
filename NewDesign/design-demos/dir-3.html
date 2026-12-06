@@ -1,0 +1,1599 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Grid Strategy · 方向三 判断 / VERDICT</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700;800;900&family=Noto+Sans+SC:wght@400;500;700;900&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #F7F5EE; }
+body {
+  font-family: "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: #111111;
+}
+#root { width: 1440px; }
+button { font: inherit; color: inherit; }
+input { font: inherit; }
+::selection { background: #E23B22; color: #F7F5EE; }
+.board-grid-bg {
+  background-image:
+    linear-gradient(rgba(17,17,17,0.030) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(17,17,17,0.030) 1px, transparent 1px);
+  background-size: 26px 26px;
+  background-position: 0 0;
+}
+</style>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.25.6/babel.min.js" integrity="sha384-EIcs2MbARRLcLs7Gv2wqqhhfMlcLeW9yuJsWki1r5iveN1F5gpzHOwAKycJqSQOI" crossorigin="anonymous"></script>
+</head>
+<body>
+<div id="root"></div>
+
+<!-- ============ 1. iOS 外壳（整段来自 assets/ios_frame.jsx，未改动灵动岛/状态栏常量） ============ -->
+<script type="text/babel">
+const iosFrameStyles = {
+  wrapper: {
+    display: 'inline-block',
+    padding: 12,
+    background: '#000',
+    borderRadius: 60,
+    boxShadow: '0 0 0 2px #1f2937, 0 20px 60px rgba(0,0,0,0.3)',
+    position: 'relative',
+  },
+  screen: {
+    position: 'relative',
+    borderRadius: 48,
+    overflow: 'hidden',
+    background: '#fff',
+  },
+  statusBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 54,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '0 32px 0 32px',
+    fontSize: 16,
+    fontWeight: 600,
+    fontFamily: '-apple-system, "SF Pro Text", sans-serif',
+    zIndex: 20,
+    pointerEvents: 'none',
+  },
+  dynamicIsland: {
+    position: 'absolute',
+    top: 12,
+    left: '50%',
+    transform: 'translateX(-50%)',
+    width: 124,
+    height: 36,
+    background: '#000',
+    borderRadius: 999,
+    zIndex: 30,
+  },
+  statusIcons: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+  },
+  signalIcon: {
+    display: 'flex',
+    alignItems: 'flex-end',
+    gap: 2,
+    height: 12,
+  },
+  signalBar: {
+    width: 3,
+    background: 'currentColor',
+    borderRadius: 1,
+  },
+  wifiIcon: {
+    width: 16,
+    height: 12,
+    position: 'relative',
+  },
+  batteryIcon: {
+    width: 26,
+    height: 12,
+    border: '1.5px solid currentColor',
+    borderRadius: 3,
+    padding: 1,
+    position: 'relative',
+    opacity: 0.8,
+  },
+  batteryCap: {
+    position: 'absolute',
+    top: 3,
+    right: -3,
+    width: 2,
+    height: 6,
+    background: 'currentColor',
+    borderRadius: '0 1px 1px 0',
+  },
+  content: {
+    position: 'absolute',
+    top: 54,
+    left: 0,
+    right: 0,
+    bottom: 34,
+    overflow: 'auto',
+  },
+  homeIndicator: {
+    position: 'absolute',
+    bottom: 10,
+    left: '50%',
+    transform: 'translateX(-50%)',
+    width: 140,
+    height: 5,
+    background: 'rgba(0,0,0,0.3)',
+    borderRadius: 999,
+    zIndex: 10,
+  },
+  homeIndicatorDark: {
+    background: 'rgba(255,255,255,0.5)',
+  },
+};
+
+function IosFrame({
+  children,
+  width = 393,
+  height = 852,
+  time = '9:41',
+  battery = 100,
+  darkMode = false,
+  showStatusBar = true,
+  showDynamicIsland = true,
+  showHomeIndicator = true,
+  screenBg,
+}) {
+  const textColor = darkMode ? '#fff' : '#000';
+
+  return (
+    <div style={iosFrameStyles.wrapper}>
+      <div style={{
+        ...iosFrameStyles.screen,
+        width,
+        height,
+        background: screenBg || (darkMode ? '#000' : '#fff'),
+      }}>
+        {showStatusBar && (
+          <div data-lint-skip="" style={{ ...iosFrameStyles.statusBar, color: textColor }}>
+            <span>{time}</span>
+            <div style={iosFrameStyles.statusIcons}>
+              <div style={iosFrameStyles.signalIcon}>
+                <div style={{ ...iosFrameStyles.signalBar, height: 4 }} />
+                <div style={{ ...iosFrameStyles.signalBar, height: 6 }} />
+                <div style={{ ...iosFrameStyles.signalBar, height: 9 }} />
+                <div style={{ ...iosFrameStyles.signalBar, height: 11 }} />
+              </div>
+              <svg width="16" height="12" viewBox="0 0 16 12" fill="none" style={{ color: textColor }}>
+                <path d="M8 11.5a1 1 0 100-2 1 1 0 000 2z" fill="currentColor" />
+                <path d="M3 7.5a7 7 0 0110 0" stroke="currentColor" strokeWidth="1.3" fill="none" strokeLinecap="round" />
+                <path d="M1 4.5a11 11 0 0114 0" stroke="currentColor" strokeWidth="1.3" fill="none" strokeLinecap="round" opacity="0.7" />
+              </svg>
+              <div style={iosFrameStyles.batteryIcon}>
+                <div style={{
+                  width: `${battery}%`,
+                  height: '100%',
+                  background: 'currentColor',
+                  borderRadius: 1,
+                  opacity: 0.9,
+                }} />
+                <div style={iosFrameStyles.batteryCap} />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showDynamicIsland && <div style={iosFrameStyles.dynamicIsland} />}
+
+        <div style={iosFrameStyles.content}>
+          {children}
+        </div>
+
+        {showHomeIndicator && (
+          <div style={{
+            ...iosFrameStyles.homeIndicator,
+            ...(darkMode ? iosFrameStyles.homeIndicatorDark : {}),
+          }} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+if (typeof window !== 'undefined') {
+  window.IosFrame = IosFrame;
+}
+</script>
+
+<!-- ============ 2. 色板 / 字体 / 原始数据 / 小部件 ============ -->
+<script type="text/babel">
+const V = {
+  paper: '#F7F5EE',
+  paper2: '#FFFDF6',
+  ink: '#111111',
+  ink2: '#3B3833',
+  red: '#E23B22',
+  gray: '#9B968A',
+  grayInk: '#6E695D',
+  rule: '#DED8C9',
+  track: '#E7E3D8',
+  green: '#157347',
+  sans: '"Noto Sans SC", "PingFang SC", "Hiragino Sans GB", sans-serif',
+  num: '"Archivo", "Helvetica Neue", Arial, sans-serif',
+  mono: '"IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace',
+};
+
+const nf = (n, d) => {
+  if (!isFinite(n)) return '—';
+  return n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+};
+const pctStr = (n, d) => {
+  const v = Math.abs(n).toFixed(d === undefined ? 2 : d);
+  return (n < 0 ? '−' : '+') + v + '%';
+};
+const price2 = (n) => n.toFixed(2);
+
+const TICKERS = {
+  '002402': {
+    code: '002402', name: '和而泰', price: 14.99, prev: 15.56, pct: -3.66,
+    open: 15.65, high: 15.93, low: 14.93,
+    ma5: 15.44, ma10: 15.03, ma20: 15.45, dev: -2.96,
+    hi20: 16.87, lo20: 14.06, turn: 3.02, mcap: '122.69 亿', p20: -6.89, vr: 1.13,
+    held: 2200, cost: 16.38, unrealized: -3058.00, realized: 410.00, sellable: 2200,
+    preset: { base: 15.80, levels: [16.75, 16.43, 16.12, 15.80, 15.48, 15.17, 14.85] },
+    time: '12-04 15:00',
+    close20: [16.35, 16.69, 16.87, 16.41, 16.25, 15.66, 15.81, 15.55, 15.02, 14.06, 14.55, 15.04, 14.26, 14.12, 15.12, 15.73, 15.23, 15.67, 15.56, 14.99],
+  },
+  '600326': {
+    code: '600326', name: '西藏天路', price: 5.00, pct: -4.58,
+    open: 5.24, high: 5.26, low: 4.98,
+    ma5: 5.17, ma10: null, ma20: 5.35, hi20: null, lo20: null,
+    turn: 1.75, mcap: '68.12 亿', p20: -17.36, vr: null,
+    held: 0, cost: null, time: '12-04 15:00', preset: null,
+  },
+  '002639': {
+    code: '002639', name: '雪人集团', price: 12.05, pct: -8.02,
+    open: 12.75, high: 12.93, low: 11.97,
+    ma5: 12.70, ma10: 12.50, ma20: 13.54, hi20: null, lo20: null,
+    turn: 11.28, mcap: '79.55 亿', p20: -16.90, vr: 0.77,
+    held: 0, cost: null, time: '12-04 15:00', preset: null,
+  },
+};
+
+const SCAN_ROWS = [
+  { name: '常山北明', code: '000158', close: 24.19, pct: 8.18, turn: 32.39, mcap: '384.78 亿', vr: 6.55, ma5: 20.43, ma10: 17.11, ma20: 14.41, p20: 117.7, hi20: 24.19, lo20: 11.00, pass: true, tag: '放量上涨' },
+  { name: '四川长虹', code: '600839', close: 8.60, pct: 9.97, turn: 16.38, mcap: '396.89 亿', vr: 3.06, ma5: 7.65, ma10: 6.76, ma20: 6.00, p20: 67.6, hi20: 8.60, lo20: 5.03, pass: true, tag: '涨停放量' },
+  { name: '利欧股份', code: '002131', close: 4.59, pct: 4.32, turn: 20.82, mcap: '268.74 亿', vr: 3.54, ma5: 4.19, ma10: 3.95, ma20: 3.98, p20: 7.7, hi20: 4.59, lo20: 3.51, pass: true, tag: '低位平台突破' },
+  { name: '拓维信息', code: '002261', close: 32.36, pct: 4.79, turn: 31.15, mcap: '370.88 亿', vr: 3.86, ma5: 29.44, ma10: 25.02, ma20: 23.56, p20: 48.7, hi20: 32.36, lo20: 19.05, pass: true, tag: '整理后放量' },
+  { name: '润和软件', code: '300339', close: 42.40, pct: 0.95, turn: 17.65, mcap: '329.74 亿', vr: 3.20, ma5: 41.94, ma10: 35.86, ma20: 33.11, p20: 35.8, hi20: 43.96, lo20: 27.84, pass: false, tag: '高位放量滞涨' },
+  { name: '雪人集团', code: '002639', close: 12.05, pct: -8.02, turn: 11.28, mcap: '79.55 亿', vr: 0.77, ma5: 12.70, ma10: 12.50, ma20: 13.54, p20: -16.9, hi20: null, lo20: null, pass: false, tag: '下跌趋势' },
+];
+
+const WATCH_ITEMS = [
+  { id: 'csbm', name: '常山北明', code: '000158', prevClose: 24.19, ma5: 20.43, ma10: 17.11, price: 24.86, vwap: 24.51, low: 24.08, pass: true, streak: 2 },
+  { id: 'lhg', name: '利欧股份', code: '002131', prevClose: 4.59, ma5: 4.19, ma10: 3.95, price: 4.68, vwap: 4.62, low: 4.52, pass: true, streak: 1 },
+  { id: 'scch', name: '四川长虹', code: '600839', prevClose: 8.60, ma5: 7.65, ma10: 6.76, price: 8.55, vwap: 8.62, low: 8.32, pass: false, streak: 0 },
+  { id: 'twxx', name: '拓维信息', code: '002261', prevClose: 32.36, ma5: 29.44, ma10: 25.02, price: 32.10, vwap: 32.45, low: 31.88, pass: false, streak: 0 },
+];
+
+const CHECKS = [
+  { key: 'vwap', label: '分时均价', short: '均价' },
+  { key: 'trend', label: '较日内低点反弹', short: '低点' },
+];
+
+const TRADES = [
+  { date: '11-28', time: '14:52', side: '买入', qty: 500, price: 15.80 },
+  { date: '11-20', time: '10:18', side: '卖出', qty: 500, price: 17.20, pnl: 410.00 },
+  { date: '11-12', time: '14:03', side: '买入', qty: 1000, price: 16.05 },
+];
+const SNAPS = [
+  { date: '11-28', time: '15:08', price: 15.82, ma20: 15.60, held: 2200, cost: 16.38, base: 15.80 },
+  { date: '11-27', time: '15:06', price: 16.10, ma20: 15.72, held: 2200, cost: 16.38, base: 16.10 },
+  { date: '11-26', time: '14:58', price: 16.05, ma20: 15.80, held: 2200, cost: 16.38, base: 16.05 },
+];
+const LOGS = [
+  { date: '11-28', time: '14:52', text: '更新策略 · 基准 15.80' },
+  { date: '11-27', time: '15:10', text: '载入快照 · 11-27' },
+  { date: '11-26', time: '10:35', text: '重置账户' },
+];
+
+// ---------- 小部件 ----------
+function Hair({ m, color }) {
+  return <div style={{ height: 1, background: color || V.rule, margin: m || '0' }} />;
+}
+
+function Label({ children, color, style }) {
+  return <div style={{ fontSize: 12, lineHeight: 1.3, color: color || V.grayInk, letterSpacing: '0.02em', ...(style || {}) }}>{children}</div>;
+}
+
+function Num({ v, size, color, weight, style }) {
+  return <span style={{
+    fontFamily: V.num, fontWeight: weight || 800, fontSize: size || 20,
+    color: color || V.ink, lineHeight: 1, letterSpacing: '-0.01em',
+    fontVariantNumeric: 'tabular-nums', ...(style || {}),
+  }}>{v}</span>;
+}
+
+function Mono({ children, size, color, weight, style }) {
+  return <span style={{
+    fontFamily: V.mono, fontSize: size || 12, color: color || V.grayInk,
+    fontWeight: weight || 400, fontVariantNumeric: 'tabular-nums', ...(style || {}),
+  }}>{children}</span>;
+}
+
+function GridGlyph({ size, color }) {
+  const s = size || 18;
+  const c = color || V.ink;
+  const w = s / 3.2, h = s / 4.2, g = s / 12;
+  return (
+    <svg width={s} height={s} viewBox="0 0 18 18" style={{ display: 'block' }}>
+      <g fill="none" stroke={c} strokeWidth="1.1">
+        <rect x="2.5" y="2.5" width="5" height="4" />
+        <rect x="10.5" y="2.5" width="5" height="4" />
+        <rect x="2.5" y="8.5" width="5" height="4" />
+        <rect x="10.5" y="8.5" width="5" height="4" />
+        <rect x="2.5" y="14.5" width="5" height="1" />
+      </g>
+      <rect x="12.5" y="14.5" width="3" height="3" fill={c} />
+    </svg>
+  );
+}
+
+function MenuBtn({ onClick, color }) {
+  const c = color || V.ink;
+  return (
+    <button data-t="menu" onClick={onClick} style={{ background: 'none', border: 0, padding: '4px 0', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 4, width: 26 }} aria-label="菜单">
+      <span style={{ height: 1.5, width: 22, background: c }} />
+      <span style={{ height: 1.5, width: 22, background: c }} />
+      <span style={{ height: 1.5, width: 13, background: c }} />
+    </button>
+  );
+}
+
+function RefreshGlyph({ color }) {
+  return (
+    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" style={{ display: 'block' }}>
+      <path d="M10.2 5.2a4.4 4.4 0 1 0 .3 2.4" stroke={color || V.grayInk} strokeWidth="1.2" strokeLinecap="round" />
+      <path d="M10.6 1.6v3.9h-3.9" stroke={color || V.grayInk} strokeWidth="1.2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function CloseGlyph({ onClick, color }) {
+  const c = color || V.grayInk;
+  return (
+    <button data-t="close" onClick={onClick} style={{ background: 'none', border: 0, padding: 6, cursor: 'pointer', position: 'relative', width: 24, height: 24 }} aria-label="关闭">
+      <span style={{ position: 'absolute', left: 6, top: 11.5, width: 12, height: 1, background: c, transform: 'rotate(45deg)' }} />
+      <span style={{ position: 'absolute', left: 6, top: 11.5, width: 12, height: 1, background: c, transform: 'rotate(-45deg)' }} />
+    </button>
+  );
+}
+
+// 覆盖层外壳：底部弹层
+function Sheet({ title, meta, height, onClose, children }) {
+  return (
+    <div style={{ position: 'absolute', inset: 0, zIndex: 40 }}>
+      <div onClick={onClose} style={{ position: 'absolute', inset: 0, background: 'rgba(17,17,17,0.26)' }} />
+      <div style={{
+        position: 'absolute', left: 0, right: 0, bottom: 0, height: height || 400,
+        background: V.paper2, borderTop: '2px solid #111', display: 'flex', flexDirection: 'column',
+      }}>
+        <div style={{ padding: '10px 24px 0' }}>
+          <div style={{ width: 32, height: 2, background: V.gray, margin: '0 auto 10px' }} />
+          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', paddingBottom: 10 }}>
+            <div>
+              <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: '0.01em' }}>{title}</div>
+              {meta && <div style={{ fontSize: 12, color: V.grayInk, marginTop: 3 }}>{meta}</div>}
+            </div>
+            <button data-t="close" onClick={onClose} style={{ background: 'none', border: 0, fontSize: 12, color: V.grayInk, cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 }}>关闭</button>
+          </div>
+          <Hair />
+        </div>
+        <div style={{ flex: 1, overflow: 'hidden', padding: '0 24px 14px' }}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function Toast({ text }) {
+  if (!text) return null;
+  return (
+    <div style={{
+      position: 'absolute', left: 24, right: 24, bottom: 14, zIndex: 60,
+      background: V.ink, color: V.paper, padding: '11px 14px',
+      fontSize: 12, letterSpacing: '0.02em', lineHeight: 1.4,
+    }}>{text}</div>
+  );
+}
+
+Object.assign(window, {
+  V, nf, pctStr, price2, TICKERS, SCAN_ROWS, WATCH_ITEMS, TRADES, SNAPS, LOGS,
+  Hair, Label, Num, Mono, GridGlyph, MenuBtn, RefreshGlyph, CloseGlyph, Sheet, Toast,
+});
+</script>
+
+<!-- ============ 3. 三个页面 + 抽屉 + AppPhone ============ -->
+<script type="text/babel">
+const { useState, useEffect, useRef } = React;
+
+// ---------- 抽屉 ----------
+function Drawer({ screen, onPick, onClose, themeTime }) {
+  const items = [
+    { id: 'grid', label: '网格策略' },
+    { id: 'scan', label: '换手率选股' },
+    { id: 'calc', label: '补仓计算' },
+  ];
+  return (
+    <div style={{ position: 'absolute', inset: 0, zIndex: 30 }}>
+      <div data-t="drawer-mask" onClick={onClose} style={{ position: 'absolute', inset: 0, background: 'rgba(17,17,17,0.24)' }} />
+      <div style={{
+        position: 'absolute', left: 0, top: 0, bottom: 0, width: 300,
+        background: V.paper2, borderRight: '1px solid #111',
+        padding: '20px 22px 18px', display: 'flex', flexDirection: 'column',
+        boxShadow: '16px 0 40px rgba(17,17,17,0.10)',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+            <GridGlyph size={16} />
+            <span style={{ fontFamily: V.num, fontSize: 12, fontWeight: 600, letterSpacing: '0.16em' }}>Grid Strategy</span>
+          </div>
+          <CloseGlyph onClick={onClose} />
+        </div>
+        <div style={{ fontSize: 12, color: V.grayInk, marginTop: 9 }}>本地账本 · 不登录券商</div>
+
+        <div style={{ marginTop: 26, borderTop: '1px solid ' + V.rule }}>
+          {items.map((it) => {
+            const active = it.id === screen || (screen === 'watch' && it.id === 'scan');
+            return (
+              <button key={it.id} data-t={'drawer-' + it.id} onClick={() => onPick(it.id)}
+                style={{
+                  display: 'flex', alignItems: 'center', width: '100%', background: 'none', border: 0,
+                  borderBottom: '1px solid ' + V.rule, padding: '18px 0 18px 12px', cursor: 'pointer',
+                  textAlign: 'left', position: 'relative',
+                }}>
+                {active && <span style={{ position: 'absolute', left: 0, top: 18, bottom: 18, width: 2, background: V.red }} />}
+                <span style={{ fontSize: 18, fontWeight: active ? 700 : 400, color: active ? V.ink : V.grayInk, letterSpacing: '0.01em' }}>{it.label}</span>
+                {active && <span style={{ marginLeft: 'auto', fontSize: 12, color: V.grayInk }}>当前</span>}
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ marginTop: 26, borderTop: '1px solid ' + V.rule, paddingTop: 11 }}>
+          <div style={{ fontSize: 12, color: V.grayInk, letterSpacing: '0.06em', marginBottom: 7 }}>本地数据</div>
+          <div style={{ fontSize: 12, color: V.grayInk, lineHeight: 1.9 }}>行情 12-04 15:00 收盘　三个标的</div>
+          <div style={{ fontSize: 12, color: V.grayInk, lineHeight: 1.9 }}>成交 3 笔　快照 3 条　日志 3 条</div>
+        </div>
+
+        <div style={{ marginTop: 'auto' }}>
+          <div style={{ fontSize: 12, color: V.grayInk, lineHeight: 1.6 }}>本地数据 · 无账户 · 不交易</div>
+          <div style={{ borderTop: '1px solid ' + V.rule, marginTop: 12, paddingTop: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 12, color: V.grayInk }}>iOS 签名</span>
+              <span style={{ fontSize: 12, color: V.grayInk }}>临近到期</span>
+            </div>
+            <div style={{ marginTop: 6, fontFamily: V.sans, fontSize: 16, fontWeight: 700, color: V.red, letterSpacing: '0.01em' }}>剩余 8 天 6 小时</div>
+            <div style={{ marginTop: 4 }}>
+              <Mono size={12} color={V.grayInk}>到期 12-13 02:18</Mono>
+            </div>
+            <div style={{ height: 3, background: V.track, marginTop: 7, position: 'relative' }}>
+              <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '16%', background: V.red }} />
+            </div>
+          </div>
+          <div style={{ fontSize: 12, color: V.grayInk, marginTop: 14 }}>北京时间 {themeTime} · 浅色</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- 六段触发尺 ----------
+const RULER_W = 345;
+const BAR_W = 42;
+const RULER_X = [4, 54, 104, null, 199, 249, 299];
+const RULER_CX = [25, 75, 125, 172.5, 220, 270, 320];
+
+function TriggerRuler({ levels, price }) {
+  const has = !!levels;
+  const base = has ? levels[3] : null;
+  const sellT = has ? [levels[0], levels[1], levels[2]].filter((L) => price >= L).length : 0;
+  const buyT = has ? [levels[4], levels[5], levels[6]].filter((L) => price <= L).length : 0;
+  const isSell = has && price >= base;
+
+  let needleX = null;
+  if (has) {
+    for (let i = 0; i < 6; i++) {
+      const a = levels[i], b = levels[i + 1];
+      const lo = Math.min(a, b), hi = Math.max(a, b);
+      if (price <= hi && price >= lo) {
+        const frac = (price - a) / (b - a);
+        needleX = RULER_CX[i] + frac * (RULER_CX[i + 1] - RULER_CX[i]);
+        break;
+      }
+    }
+    if (needleX === null) needleX = price > levels[0] ? 0 : RULER_W;
+  }
+
+  let nextText = null;
+  if (has) {
+    if (isSell) {
+      let idx = -1;
+      for (let i = 2; i >= 0; i--) { if (price < levels[i]) { idx = i; break; } }
+      nextText = idx >= 0
+        ? '第 ' + (3 - idx) + ' 档 ' + price2(levels[idx]) + ' 未到，差 ' + price2(levels[idx] - price)
+        : '已过最上一档 ' + price2(levels[0]) + '，卖点全部触发';
+    } else {
+      let idx = -1;
+      for (let i = 4; i <= 6; i++) { if (price > levels[i]) { idx = i; break; } }
+      nextText = idx >= 0
+        ? '第 ' + (idx - 3) + ' 档 ' + price2(levels[idx]) + ' 未到，差 ' + price2(price - levels[idx])
+        : '已过最下一档 ' + price2(levels[6]) + '，买点全部触发';
+    }
+  }
+  const needleRight = needleX !== null && needleX > 190;
+
+  const barStyle = (filled) => ({
+    width: BAR_W, height: 40, border: '1px solid ' + (filled ? V.red : '#CFC9BA'),
+    background: filled ? V.red : 'transparent', position: 'absolute', top: 0,
+  });
+
+  const mark = (i) => {
+    if (!has) return false;
+    if (i < 3) return price >= levels[i];
+    if (i > 3) return price <= levels[i];
+    return false;
+  };
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', height: 16 }}>
+        <span style={{ fontSize: 12, color: sellT > 0 ? V.red : V.grayInk, fontWeight: sellT > 0 ? 600 : 400 }}>
+          {has ? '卖出区' : '网格'} {has ? (sellT > 0 ? '已触发 ' + sellT + ' 档' : '未触发') : ''}
+        </span>
+        {has ? <span style={{ fontSize: 12, color: V.grayInk }}>基准</span> : <span style={{ fontSize: 12, color: V.grayInk }}>未建立</span>}
+        {has
+          ? <span style={{ fontSize: 12, fontWeight: 600, color: buyT > 0 ? V.red : V.grayInk }}>买入区 {buyT > 0 ? '已触发 ' + buyT + ' 档' : '未触发'}</span>
+          : <span style={{ fontSize: 12, color: V.grayInk }}>&nbsp;</span>}
+      </div>
+
+      <div style={{ position: 'relative', height: 16, marginTop: 5 }}>
+        {has && RULER_CX.map((cx, i) => (
+          <div key={i} style={{
+            position: 'absolute', left: cx, transform: 'translateX(-50%)',
+            fontSize: 12, fontFamily: V.mono, whiteSpace: 'nowrap',
+            color: i === 3 ? V.ink : (mark(i) ? V.ink : V.grayInk),
+            fontWeight: i === 3 ? 600 : 400,
+          }}>{price2(levels[i])}</div>
+        ))}
+      </div>
+
+      <div style={{ position: 'relative', height: 40, marginTop: 7 }}>
+        {has && <div style={{ position: 'absolute', left: 0, right: 0, top: 39, height: 1, background: '#C9C3B4' }} />}
+        {has && [0, 1, 2].map((idx, i) => (
+          <div key={'s' + idx} style={{ left: RULER_X[i], ...barStyle(mark(idx)) }} />
+        ))}
+        {has && <div style={{ position: 'absolute', left: 171.5, top: -4, width: 2, height: 48, background: V.ink }} />}
+        {has && [4, 5, 6].map((idx, i) => (
+          <div key={'b' + idx} style={{ left: RULER_X[4 + i], ...barStyle(mark(idx)) }} />
+        ))}
+        {!has && <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 40, border: '1px dashed #CFC9BA', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <span style={{ fontSize: 12, color: V.grayInk, letterSpacing: '0.04em' }}>更新策略后生成基准与六档</span>
+        </div>}
+        {has && needleX !== null && (
+          <div>
+            <div style={{ position: 'absolute', left: needleX - 0.75, top: -2, width: 1.5, height: 48, background: V.red }} />
+            <div style={{ position: 'absolute', left: needleX - 3, top: -5, width: 6, height: 6, borderRadius: '50%', background: V.red }} />
+          </div>
+        )}
+      </div>
+
+      <div style={{ position: 'relative', height: 20, marginTop: 4 }}>
+        {has && nextText && (
+          <span style={{ position: 'absolute', left: 0, top: 2, fontSize: 12, color: V.grayInk, whiteSpace: 'nowrap' }}>{nextText}</span>
+        )}
+        {has && needleX !== null && (
+          <span style={{
+            position: 'absolute', top: 2, fontSize: 12, color: V.red, fontWeight: 600, whiteSpace: 'nowrap',
+            ...(needleRight ? { right: RULER_W - needleX + 6 } : { left: needleX + 6 }),
+          }}>现价 {price2(price)}</span>
+        )}
+        {has && needleX !== null && <div style={{ position: 'absolute', left: needleX - 0.5, top: 0, width: 1, height: 5, background: V.red }} />}
+      </div>
+    </div>
+  );
+}
+
+// ---------- 网格策略（hero） ----------
+function GridScreen({ ctx }) {
+  const { ticker, setTicker, strat, onMenu, onRecords, onUpdate, onRefresh, refreshTime } = ctx;
+  const t = TICKERS[ticker];
+  const st = strat[ticker];
+  const up = t.pct >= 0;
+  const chColor = up ? V.red : V.green;
+
+  let verdict = '先不加';
+  let reasonLines = ['两档买点已到，', '但现价还在 MA20 之下。'];
+  if (!st) {
+    verdict = '先建基准';
+    reasonLines = ['这只还没有网格基准；', '建了六档，才谈得上触发。'];
+  } else {
+    const bt = st.levels.filter((L) => L < st.base && t.price <= L).length;
+    const sellT = st.levels.filter((L) => L > st.base && t.price >= L).length;
+    if (bt > 0 && t.price < t.ma20) {
+      verdict = '先不加';
+      reasonLines = [(bt === 2 ? '两档' : bt + ' 档') + '买点已到，', '但现价还在 MA20 之下。'];
+    } else if (bt > 0 && t.price >= t.ma20) {
+      verdict = '可以加';
+      reasonLines = ['买点到，MA20 也站上了；', '按规则可以加仓。'];
+    } else if (sellT > 0) {
+      verdict = '可以卖';
+      reasonLines = ['现价站上卖出档，', '按档减仓。'];
+    } else {
+      verdict = '还没到';
+      reasonLines = ['六档刚重设，价格还在基准上；', '到档才动。'];
+    }
+  }
+
+  const levelText = st ? st.levels : null;
+  const buyCount = st ? st.levels.filter((L) => L < st.base && t.price <= L).length : 0;
+  const buyShares = buyCount * 500;
+
+  return (
+    <div style={{ height: '100%', background: V.paper, padding: '0 24px', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+      <div style={{ paddingTop: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <MenuBtn onClick={onMenu} />
+        <button data-t="refresh" onClick={onRefresh} style={{ display: 'flex', alignItems: 'center', gap: 5, background: 'none', border: 0, fontSize: 12, color: V.grayInk, cursor: 'pointer', padding: 4 }}>
+          <RefreshGlyph />
+          <span>刷新行情</span>
+        </button>
+      </div>
+
+      <div style={{ display: 'flex', borderTop: '1px solid ' + V.rule, borderBottom: '1px solid ' + V.rule, marginTop: 6 }}>
+        {['002402', '600326', '002639'].map((id) => {
+          const act = id === ticker;
+          return (
+            <button key={id} data-t={'ticker-' + id} onClick={() => setTicker(id)} style={{
+              flex: 1, background: 'none', border: 0, borderRight: id === '002639' ? 0 : '1px solid ' + V.rule,
+              padding: '7px 0 6px', cursor: 'pointer', textAlign: 'left', position: 'relative',
+            }}>
+              <div style={{ fontSize: 12, fontWeight: act ? 700 : 500, color: act ? V.ink : V.grayInk, letterSpacing: '0.02em' }}>{TICKERS[id].name}</div>
+              <div style={{ fontFamily: V.mono, fontSize: 12, color: act ? V.ink : V.grayInk, marginTop: 2 }}>{id}</div>
+              {act && <div style={{ position: 'absolute', left: 0, right: 0, bottom: -1, height: 2, background: V.ink }} />}
+            </button>
+          );
+        })}
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'baseline', paddingTop: 9, gap: 8 }}>
+        <span style={{ fontFamily: V.num, fontSize: 22, fontWeight: 800, letterSpacing: '-0.01em', fontVariantNumeric: 'tabular-nums' }}>{price2(t.price)}</span>
+        <span style={{ fontFamily: V.mono, fontSize: 12, color: chColor }}>{pctStr(t.pct)}</span>
+        <span style={{ marginLeft: 'auto', fontSize: 12, color: V.grayInk }}>{refreshTime ? refreshTime + ' 刷新' : t.time + ' 收盘'}</span>
+        <span style={{ fontSize: 12, color: V.grayInk }}>MA20 <span style={{ fontFamily: V.mono, color: V.ink }}>{price2(t.ma20)}</span></span>
+      </div>
+
+      <div style={{ marginTop: 20, paddingTop: 14, borderTop: '1px solid ' + V.rule }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <div style={{ width: 16, height: 1, background: V.ink }} />
+          <span style={{ fontSize: 12, color: V.grayInk }}>{t.name} {t.code}，仓位判断</span>
+        </div>
+        <div style={{ marginTop: 16 }}>
+          <span style={{
+            fontFamily: V.sans, fontWeight: 900, fontSize: verdict.length >= 4 ? 84 : 100, lineHeight: 1,
+            letterSpacing: '-0.055em', whiteSpace: 'nowrap', color: V.ink,
+          }}>{verdict}<span style={{
+            display: 'inline-block', width: verdict.length >= 4 ? 9 : 11, height: verdict.length >= 4 ? 9 : 11, background: V.red, borderRadius: '50%',
+            marginLeft: 7, verticalAlign: 'baseline',
+          }} /></span>
+        </div>
+        <div style={{ fontSize: 17, lineHeight: 1.7, color: V.ink2, marginTop: 16, letterSpacing: '0.01em' }}>
+          {reasonLines.map((line, i) => <span key={i}>{line}{i === 0 ? <br /> : null}</span>)}
+        </div>
+      </div>
+
+      <div style={{ marginTop: 24 }}>
+        <TriggerRuler levels={levelText} price={t.price} />
+      </div>
+
+      <div style={{ display: 'flex', marginTop: 16, borderTop: '1px solid ' + V.rule, paddingTop: 13 }}>
+        <div style={{ flex: 1, paddingRight: 10 }}>
+          <Label>现价</Label>
+          <div style={{ marginTop: 6 }}><Num v={price2(t.price)} size={26} /></div>
+          <div style={{ fontSize: 12, color: V.grayInk, marginTop: 6, lineHeight: 1.45 }}>低于 MA20 {Math.abs(t.dev !== undefined ? t.dev : (t.price / t.ma20 - 1) * 100).toFixed(1)}%</div>
+        </div>
+        <div style={{ flex: 1, padding: '0 10px', borderLeft: '1px solid ' + V.rule }}>
+          <Label>触发</Label>
+          <div style={{ marginTop: 6, display: 'flex', alignItems: 'baseline', gap: 4 }}>
+            <Num v={st ? String(buyCount) : '—'} size={26} />
+            <span style={{ fontSize: 13, color: V.ink2 }}>{st ? '档' : ''}</span>
+          </div>
+          <div style={{ fontSize: 12, color: V.grayInk, marginTop: 6, lineHeight: 1.45 }}>{st ? nf(buyShares, 0) + ' 股　¥' + nf(buyShares * t.price, 0) : '尚未建立网格'}</div>
+        </div>
+        <div style={{ flex: 1, paddingLeft: 10, borderLeft: '1px solid ' + V.rule }}>
+          <Label>可卖</Label>
+          <div style={{ marginTop: 6, display: 'flex', alignItems: 'baseline', gap: 4 }}>
+            <Num v={t.held ? nf(t.held, 0) : '无'} size={t.held ? 24 : 20} />
+            <span style={{ fontSize: 12, color: V.ink2 }}>{t.held ? '股' : '持仓'}</span>
+          </div>
+          <div style={{ fontSize: 12, color: V.grayInk, marginTop: 6, lineHeight: 1.45 }}>{t.held ? '浮亏 ' + (t.unrealized < 0 ? '−' : '') + nf(Math.abs(t.unrealized), 2) : '本标的无持仓记录'}</div>
+        </div>
+      </div>
+
+      <div style={{ marginTop: 10, fontSize: 12, color: V.grayInk, letterSpacing: '0.01em', whiteSpace: 'nowrap' }}>
+        {t.held ? <span>持仓 {nf(t.held, 0)} 股　成本 {price2(t.cost)}　累计已实现 <span style={{ fontFamily: V.mono, color: V.ink }}>+{nf(t.realized, 2)}</span></span> : <span>未记账，不写入持仓</span>}
+      </div>
+
+      <div style={{ marginTop: 'auto' }}>
+        <div style={{ borderTop: '1px solid ' + V.track, paddingTop: 13 }}>
+          <button data-t="update" onClick={onUpdate} style={{
+            width: '100%', height: 48, background: V.ink, color: V.paper, border: 0,
+            fontSize: 16, fontWeight: 600, letterSpacing: '0.06em', cursor: 'pointer',
+            fontFamily: V.sans,
+          }}>更新策略</button>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 9 }}>
+            <button data-t="records" onClick={onRecords} style={{
+              background: 'none', border: 0, fontSize: 12, color: V.grayInk, cursor: 'pointer',
+              textDecoration: 'underline', textUnderlineOffset: 3, padding: 0,
+            }}>记录与快照</button>
+            <span style={{ fontSize: 12, color: V.grayInk }}>规则提示，不构成投资建议</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- 更新策略 / 记录与快照 ----------
+function UpdateSheet({ ticker, onConfirm, onClose }) {
+  const t = TICKERS[ticker];
+  const base = Math.round(t.price * 100) / 100;
+  const lv = [1.06, 1.04, 1.02, 1, 0.98, 0.96, 0.94].map((k) => Math.round(base * k * 100) / 100);
+  return (
+    <Sheet title="更新策略" meta={'以现价 ' + price2(base) + ' 为新基准，六档全部重设'} height={392} onClose={onClose}>
+      <div style={{ display: 'flex', gap: 1, marginTop: 18 }}>
+        {lv.map((v, i) => (
+          <div key={i} style={{ flex: i === 3 ? 0.9 : 1, textAlign: 'center' }}>
+            <div style={{ fontFamily: V.mono, fontSize: 12, color: i === 3 ? V.ink : V.grayInk }}>{price2(v)}</div>
+            <div style={{ height: 34, marginTop: 6, border: '1px solid ' + (i === 3 ? V.ink : '#CFC9BA'), background: 'transparent' }} />
+            <div style={{ fontSize: 12, color: V.grayInk, marginTop: 5 }}>{i === 3 ? '基准' : (i < 3 ? '卖 +' + (6 - i * 2) + '%' : '买 −' + ((i - 3) * 2) + '%')}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{ fontSize: 12, color: V.grayInk, lineHeight: 1.7, marginTop: 18 }}>
+        更新后旧基准 {TICKERS[ticker].preset ? price2(TICKERS[ticker].preset.base) : '—'} 不再保留；只有再次更新才会移动基准。成交与持仓不会被改写。
+      </div>
+      <div style={{ display: 'flex', gap: 10, marginTop: 22 }}>
+        <button onClick={onClose} style={{ flex: 1, height: 44, background: 'none', border: '1px solid ' + V.rule, fontSize: 14, color: V.grayInk, cursor: 'pointer' }}>取消</button>
+        <button data-t="update-confirm" onClick={() => onConfirm(lv, base)} style={{ flex: 2, height: 44, background: V.ink, border: 0, color: V.paper, fontSize: 14, fontWeight: 600, letterSpacing: '0.04em', cursor: 'pointer' }}>确认更新</button>
+      </div>
+    </Sheet>
+  );
+}
+
+function RecordsSheet({ onClose, onToast }) {
+  const [tab, setTab] = useState('trades');
+  const [snapPending, setSnapPending] = useState(null);
+  const tabs = [
+    { id: 'trades', label: '成交', n: TRADES.length },
+    { id: 'snaps', label: '快照', n: SNAPS.length },
+    { id: 'logs', label: '日志', n: LOGS.length },
+  ];
+  return (
+    <Sheet title="记录与快照" meta="最近三条 · 本地保存，无云同步" height={344} onClose={onClose}>
+      <div style={{ display: 'flex', borderBottom: '1px solid ' + V.rule, marginTop: 14 }}>
+        {tabs.map((x) => (
+          <button key={x.id} data-t={'tab-' + x.id} onClick={() => setTab(x.id)} style={{
+            background: 'none', border: 0, padding: '8px 0 9px', marginRight: 22, cursor: 'pointer',
+            fontSize: 13, color: tab === x.id ? V.ink : V.grayInk, fontWeight: tab === x.id ? 600 : 400,
+            borderBottom: tab === x.id ? '2px solid ' + V.ink : '2px solid transparent',
+          }}>{x.label} <span style={{ fontFamily: V.mono, fontSize: 12, color: V.grayInk }}>{x.n}</span></button>
+        ))}
+      </div>
+      <div style={{ marginTop: 4 }}>
+        {tab === 'trades' && TRADES.map((r, i) => (
+          <div key={i} style={{ display: 'flex', alignItems: 'baseline', padding: '11px 0', borderBottom: '1px solid ' + V.rule }}>
+            <div style={{ width: 96 }}>
+              <Mono size={12} color={V.grayInk}>{r.date} {r.time}</Mono>
+            </div>
+            <div style={{ flex: 1, fontSize: 13, color: V.ink2 }}>{r.side} {nf(r.qty, 0)} 股</div>
+            <div style={{ textAlign: 'right' }}>
+              <Mono size={12} color={V.ink}>@{price2(r.price)}</Mono>
+              {r.pnl && <div style={{ fontSize: 12, color: V.grayInk, marginTop: 2 }}>已实现 +{nf(r.pnl, 2)}</div>}
+            </div>
+          </div>
+        ))}
+        {tab === 'snaps' && SNAPS.map((r, i) => (
+          <div key={i} style={{ padding: '9px 0', borderBottom: '1px solid ' + V.rule }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+              <Mono size={12} color={V.grayInk}>{r.date} {r.time}</Mono>
+              <button data-t={'snap-' + r.date} onClick={() => {
+                if (snapPending === r.date) { onToast('已载入 ' + r.date + ' 快照（演示）'); setSnapPending(null); }
+                else setSnapPending(r.date);
+              }} style={{ background: 'none', border: 0, fontSize: 12, color: snapPending === r.date ? V.red : V.ink, fontWeight: snapPending === r.date ? 600 : 400, textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer', padding: 0 }}>{snapPending === r.date ? '确认覆盖？' : '载入快照'}</button>
+            </div>
+            <div style={{ fontSize: 12, color: V.ink2, marginTop: 4 }}>现价 <span style={{ fontFamily: V.mono }}>{price2(r.price)}</span>　MA20 <span style={{ fontFamily: V.mono }}>{price2(r.ma20)}</span>　持仓 <span style={{ fontFamily: V.mono }}>{nf(r.held, 0)}</span>　基准 <span style={{ fontFamily: V.mono }}>{price2(r.base)}</span></div>
+          </div>
+        ))}
+        {tab === 'snaps' && snapPending && (
+          <div style={{ fontSize: 12, color: V.red, lineHeight: 1.7, marginTop: 10 }}>载入会覆盖当前基准、六档与持仓映射；再点一次确认。</div>
+        )}
+        {tab === 'logs' && LOGS.map((r, i) => (
+          <div key={i} style={{ display: 'flex', alignItems: 'baseline', padding: '12px 0', borderBottom: '1px solid ' + V.rule }}>
+            <Mono size={12} color={V.grayInk} style={{ width: 96, display: 'inline-block' }}>{r.date} {r.time}</Mono>
+            <div style={{ fontSize: 13, color: V.ink2 }}>{r.text}</div>
+          </div>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
+// ---------- 扫描 ----------
+function Ladder({ pct }) {
+  const stages = [
+    { label: '已扫描', v: '5,428' },
+    { label: '换手达标', v: '337' },
+    { label: '已核验', v: '24' },
+    { label: '通过', v: '4', final: true },
+  ];
+  return (
+    <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+      {stages.map((s, i) => (
+        <React.Fragment key={i}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 12, color: V.grayInk, marginBottom: 5, whiteSpace: 'nowrap' }}>{s.label}</div>
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4 }}>
+              <span style={{ fontFamily: V.num, fontSize: [23, 26, 29, 33][i], fontWeight: 800, lineHeight: 0.92, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums', color: s.final ? V.red : V.ink }}>{s.v}</span>
+            </div>
+          </div>
+          {i < 3 && <div style={{ fontSize: 12, color: V.grayInk, margin: '0 13px 4px' }}>→</div>}
+        </React.Fragment>
+      ))}
+    </div>
+  );
+}
+
+function ScanRow({ r, onOpen, added }) {
+  const up = r.pct >= 0;
+  const c = up ? V.red : V.green;
+  const w = (r.turn / 32.39) * 46;
+  return (
+    <button data-t={'scan-row-' + r.code} onClick={onOpen} style={{
+      display: 'block', width: '100%', background: 'none', border: 0, borderTop: '1px solid ' + V.rule,
+      padding: '8px 0 6px', textAlign: 'left', cursor: 'pointer',
+    }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 7 }}>
+          <span style={{ fontSize: 15, fontWeight: 600, color: V.ink, letterSpacing: '0.01em' }}>{r.name}</span>
+          <Mono size={12} color={V.grayInk}>{r.code}</Mono>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 7 }}>
+          <span style={{ fontFamily: V.num, fontSize: 18, fontWeight: 800, color: V.ink, fontVariantNumeric: 'tabular-nums' }}>{price2(r.close)}</span>
+          <span style={{ fontFamily: V.mono, fontSize: 12, color: c }}>{pctStr(r.pct)}</span>
+        </div>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 5 }}>
+        <span style={{ fontSize: 12, color: V.grayInk }}>换手</span>
+        <Mono size={12} color={V.ink}>{r.turn.toFixed(2)}%</Mono>
+        <div style={{ width: 46, height: 4, background: V.track, position: 'relative' }}>
+          <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: w, background: r.pass ? V.ink : V.gray }} />
+        </div>
+        <Mono size={12} color={V.grayInk}>量比 {r.vr.toFixed(2)}×</Mono>
+        <span style={{ marginLeft: 'auto', fontSize: 12, letterSpacing: '0.02em', color: r.pass ? V.ink : V.grayInk, fontWeight: r.pass ? 600 : 400 }}>
+          {added ? '已在观察' : (r.pass ? '次日候选' : '未通过')}
+        </span>
+      </div>
+      {!r.pass && <div style={{ fontSize: 12, color: V.grayInk, marginTop: 2, textAlign: 'right' }}>{r.tag}</div>}
+    </button>
+  );
+}
+
+function ScanDetail({ r, onClose, added, onAdd }) {
+  const rows = [
+    { label: '量比 ≥ 1.5×', value: r.vr.toFixed(2) + '×', ok: r.vr >= 1.5 },
+    { label: '收盘 ≥ 开盘', value: r.pass ? '收阳' : '收阴', ok: r.pass ? true : false },
+    { label: '收盘 ≥ MA5', value: price2(r.close) + ' ≥ ' + price2(r.ma5), ok: r.close >= r.ma5 },
+    { label: '非下跌趋势', value: r.close >= r.ma20 ? '高于 MA20 ' + price2(r.ma20) : '低于 MA20 ' + price2(r.ma20), ok: !(r.close < r.ma20 && r.ma5 < r.ma10) },
+    { label: '非高位放量滞涨', value: '20 日 ' + pctStr(r.p20, 1), ok: r.code !== '300339' },
+  ];
+  return (
+    <Sheet title={r.name + ' ' + r.code} meta={'12-04 收盘 · ' + (r.pass ? '次日候选' : '未通过 · ' + r.tag)} height={486} onClose={onClose}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 12 }}>
+        <Num v={price2(r.close)} size={26} />
+        <Mono size={12} color={r.pct >= 0 ? V.red : V.green}>{pctStr(r.pct)}</Mono>
+        <span style={{ marginLeft: 'auto', fontSize: 12, color: V.grayInk }}>换手 {r.turn.toFixed(2)}% · 市值 {r.mcap}</span>
+      </div>
+      <div style={{ marginTop: 6, borderTop: '1px solid ' + V.rule }}>
+        {rows.map((x, i) => (
+          <div key={i} style={{ display: 'flex', alignItems: 'baseline', padding: '10px 0', borderBottom: '1px solid ' + V.rule }}>
+            <span style={{ width: 128, fontSize: 12, color: V.grayInk, flex: '0 0 128px' }}>{x.label}</span>
+            <span style={{ flex: 1, fontFamily: V.mono, fontSize: 12, color: V.ink }}>{x.value}</span>
+            <span style={{ fontSize: 13, fontWeight: 700, color: x.ok ? V.ink : V.red }}>{x.ok ? '✓' : '✗'}</span>
+          </div>
+        ))}
+      </div>
+      {r.code === '300339' && <div style={{ fontSize: 12, color: V.grayInk, lineHeight: 1.6, marginTop: 8 }}>20 日 +35.8%，收盘距 20 日高 43.96 只 −3.5%；3.20× 量只换来 +0.95%。</div>}
+      {r.code === '002639' && <div style={{ fontSize: 12, color: V.grayInk, lineHeight: 1.6, marginTop: 8 }}>收盘 12.05 低于 MA20 13.54，MA5 12.70 高于 MA10 12.50；量比 0.77× 没有放量。</div>}
+      <div style={{ fontSize: 12, color: V.grayInk, lineHeight: 1.6, marginTop: 10 }}>
+        量价五项来自前一日收盘；核验上限 24，本批只核验换手达标的前 24 只。
+      </div>
+      <button data-t="scan-add" onClick={onAdd} style={{
+        width: '100%', height: 46, marginTop: 16, cursor: 'pointer',
+        background: added ? 'none' : V.ink, border: added ? '1px solid ' + V.rule : 0,
+        color: added ? V.grayInk : V.paper, fontSize: 15, fontWeight: 600, letterSpacing: '0.04em',
+      }}>{added ? '已在观察' : '加入观察'}</button>
+    </Sheet>
+  );
+}
+
+function ScanScreen({ ctx }) {
+  const { onMenu, onOpenRow, addedSet, onRescan, scanning, scanPct, detail, onAdd } = ctx;
+  return (
+    <div style={{ height: '100%', background: V.paper, padding: '0 24px', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+      <div style={{ paddingTop: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <MenuBtn onClick={onMenu} />
+        <span style={{ fontSize: 12, color: V.grayInk }}>12-04 15:20 扫描</span>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 9 }}>
+        <span style={{ fontSize: 18, fontWeight: 700, letterSpacing: '0.02em' }}>换手率选股</span>
+        <span style={{ fontSize: 12, color: V.grayInk }}>门槛 8 / 10 / 5%</span>
+      </div>
+
+      <div style={{ marginTop: 17, fontFamily: V.sans, fontWeight: 900, fontSize: 29, lineHeight: 1.36, letterSpacing: '-0.02em' }}>
+        5,428 只里，<br />
+        <span style={{ whiteSpace: 'nowrap' }}>4 只值得明天再看。</span>
+      </div>
+
+      <div style={{ marginTop: 13 }}>
+        <Ladder />
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 15, paddingTop: 10, borderTop: '1px solid ' + V.rule }}>
+        <span style={{ fontSize: 12, color: V.grayInk }}>结果 6 只 · 换手横条按本批最大 32.39% 等比</span>
+        <span style={{ fontSize: 12, color: V.grayInk }}>点行看五项</span>
+      </div>
+
+      <div style={{ position: 'relative', flex: 1, marginTop: 2 }}>
+        {SCAN_ROWS.map((r) => (
+          <ScanRow key={r.code} r={r} added={!!addedSet[r.code]} onOpen={() => onOpenRow(r.code)} />
+        ))}
+        {scanning && (
+          <div style={{ position: 'absolute', inset: 0, background: 'rgba(247,245,238,0.78)', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: 10 }}>
+            <Mono size={12} color={V.ink}>重新扫描 {Math.round(scanPct)}%</Mono>
+            <div style={{ width: 180, height: 2, background: V.track }}>
+              <div style={{ width: (scanPct / 100) * 180, height: 2, background: V.ink }} />
+            </div>
+            <div style={{ fontSize: 12, color: V.grayInk }}>5,428 只 → 换手达标 → 核验 24 只</div>
+          </div>
+        )}
+      </div>
+
+      <div style={{ paddingTop: 6 }}>
+        <div style={{ fontSize: 12, color: V.grayInk, marginBottom: 7 }}>小盘 8%　中盘 10%　大盘 5%　量比 1.5×　核验上限 24</div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button data-t="rescan" onClick={onRescan} disabled={scanning} style={{ flex: 1, height: 44, background: V.ink, color: V.paper, border: 0, fontSize: 14, fontWeight: 600, letterSpacing: '0.05em', cursor: scanning ? 'default' : 'pointer', opacity: scanning ? 0.45 : 1 }}>重新扫描</button>
+          <button data-t="adjust" onClick={ctx.onAdjust} style={{ width: 104, height: 44, background: 'none', border: '1px solid ' + V.ink, color: V.ink, fontSize: 14, cursor: 'pointer' }}>调整门槛</button>
+        </div>
+      </div>
+      {detail && <ScanDetail r={SCAN_ROWS.find((x) => x.code === detail)} added={!!addedSet[detail]} onAdd={() => onAdd(detail)} onClose={ctx.onCloseDetail} />}
+    </div>
+  );
+}
+
+function AdjustSheet({ onClose }) {
+  const rows = [
+    { label: '小盘门槛', v: '8%' },
+    { label: '中盘门槛', v: '10%' },
+    { label: '大盘门槛', v: '5%' },
+    { label: '量比门槛', v: '1.5×' },
+    { label: '日 K 核验上限', v: '24' },
+  ];
+  return (
+    <Sheet title="调整门槛" meta="只影响下一次扫描，不改历史结果" height={420} onClose={onClose}>
+      <div style={{ marginTop: 10 }}>
+        {rows.map((r, i) => (
+          <div key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 0', borderBottom: '1px solid ' + V.rule }}>
+            <span style={{ fontSize: 13, color: V.ink2 }}>{r.label}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <button onClick={onClose} style={{ width: 26, height: 24, border: '1px solid ' + V.rule, background: 'none', fontSize: 14, color: V.grayInk, cursor: 'pointer' }}>−</button>
+              <Mono size={14} color={V.ink}>{r.v}</Mono>
+              <button onClick={onClose} style={{ width: 26, height: 24, border: '1px solid ' + V.rule, background: 'none', fontSize: 14, color: V.grayInk, cursor: 'pointer' }}>+</button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div style={{ fontSize: 12, color: V.grayInk, marginTop: 12 }}>核验上限最高 1,000；本次演示设为 24。</div>
+      <button onClick={onClose} style={{ width: '100%', height: 44, background: V.ink, color: V.paper, border: 0, marginTop: 18, fontSize: 14, fontWeight: 600, letterSpacing: '0.05em', cursor: 'pointer' }}>完成</button>
+    </Sheet>
+  );
+}
+
+// ---------- 次日观察 ----------
+function watchChecks(it) {
+  const rb = (it.price / it.low - 1) * 100;
+  return [
+    { label: '现价 vs 昨收', value: price2(it.price), word: it.price >= it.prevClose ? '高于' : '低于', ref: price2(it.prevClose), ok: it.price >= it.prevClose },
+    { label: '昨 MA5', value: price2(it.price), word: it.price >= it.ma5 ? '高于' : '低于', ref: price2(it.ma5), ok: it.price >= it.ma5 },
+    { label: '昨 MA10', value: price2(it.price), word: it.price >= it.ma10 ? '高于' : '低于', ref: price2(it.ma10), ok: it.price >= it.ma10 },
+    { label: '分时均价', value: price2(it.price), word: it.price >= it.vwap ? '高于' : '低于', ref: price2(it.vwap), ok: it.price >= it.vwap },
+    { label: '较日内低点反弹', value: price2(it.low) + ' → ' + price2(it.price), word: '', ref: pctStr(rb, 1), ok: rb >= 2 },
+  ];
+}
+
+function WatchScreen({ ctx }) {
+  const { onMenu, items, expanded, setExpanded, refreshing, onRefresh, lastRefresh, onRemove, confirmId, setConfirmId } = ctx;
+  const passed = items.filter((x) => x.pass).length;
+  const failed = items.length - passed;
+  return (
+    <div style={{ height: '100%', background: V.paper, padding: '0 24px', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+      <div style={{ paddingTop: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <MenuBtn onClick={onMenu} />
+        <span style={{ fontSize: 12, color: V.grayInk }}>刷新于 {lastRefresh}</span>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 9 }}>
+        <span style={{ fontSize: 18, fontWeight: 700, letterSpacing: '0.02em' }}>次日观察</span>
+        <span style={{ fontSize: 12, color: V.grayInk }}>12-05</span>
+      </div>
+
+      <div style={{ marginTop: 18, fontFamily: V.sans, fontWeight: 900, fontSize: 30, lineHeight: 1.34, letterSpacing: '-0.02em' }}>
+        明天 <span style={{ color: V.red }}>09:45</span>，<br />再看一眼。
+      </div>
+
+      <div style={{ display: 'flex', marginTop: 18, borderTop: '1px solid ' + V.rule, borderBottom: '1px solid ' + V.rule, padding: '10px 0' }}>
+        <div style={{ flex: 1 }}>
+          <Label>在册</Label>
+          <div style={{ marginTop: 4 }}><Num v={String(items.length)} size={22} /></div>
+        </div>
+        <div style={{ flex: 1, borderLeft: '1px solid ' + V.rule, paddingLeft: 12 }}>
+          <Label>通过</Label>
+          <div style={{ marginTop: 4 }}><Num v={String(passed)} size={22} /></div>
+        </div>
+        <div style={{ flex: 1, borderLeft: '1px solid ' + V.rule, paddingLeft: 12 }}>
+          <Label>未通过</Label>
+          <div style={{ marginTop: 4 }}><Num v={String(failed)} size={22} color={failed > 0 ? V.red : V.ink} /></div>
+        </div>
+      </div>
+
+      <div style={{ flex: 1, overflow: 'hidden' }}>
+        {items.map((it) => {
+          const open = expanded === it.id;
+          const chk = watchChecks(it);
+          return (
+            <div key={it.id} style={{ borderBottom: '1px solid ' + V.rule, padding: '11px 0 9px' }}>
+              <button data-t={'watch-' + it.id} onClick={() => { setExpanded(open ? null : it.id); setConfirmId(null); }} style={{ display: 'block', width: '100%', background: 'none', border: 0, textAlign: 'left', cursor: 'pointer', padding: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 7 }}>
+                    <span style={{ fontSize: 15, fontWeight: 600, letterSpacing: '0.01em' }}>{it.name}</span>
+                    <Mono size={12} color={V.grayInk}>{it.code}</Mono>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                    <Num v={price2(it.price)} size={18} />
+                    <span style={{ fontSize: 12, color: it.pass ? V.ink : V.red, letterSpacing: '0.01em' }}>
+                      {it.pass ? '通过 · 连续 ' + it.streak + ' 天' : '未通过'}
+                    </span>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', marginTop: 6 }}>
+                  {[['昨收', chk[0].ok], ['MA5', chk[1].ok], ['MA10', chk[2].ok], ['均价', chk[3].ok], ['低点', chk[4].ok]].map((c, i) => (
+                    <span key={i} style={{ flex: 1, fontSize: 12, color: c[1] ? V.grayInk : V.red, whiteSpace: 'nowrap' }}>
+                      <span style={{ fontWeight: 700, marginRight: 3, color: c[1] ? V.ink : V.red }}>{c[1] ? '✓' : '✗'}</span>{c[0]}
+                    </span>
+                  ))}
+                </div>
+              </button>
+
+              {open && (
+                <div style={{ marginTop: 8, paddingTop: 7, borderTop: '1px solid ' + V.rule }}>
+                  {chk.map((c, i) => (
+                    <div key={i} style={{ display: 'flex', alignItems: 'baseline', padding: '4px 0' }}>
+                      <span style={{ flex: '0 0 96px', fontSize: 12, color: V.grayInk }}>{c.label}</span>
+                      <span style={{ flex: 1, fontFamily: V.mono, fontSize: 12, color: V.ink, whiteSpace: 'nowrap' }}>{c.value} <span style={{ color: V.grayInk }}>{c.word}</span> <span style={{ color: V.grayInk }}>{c.ref}</span></span>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: c.ok ? V.ink : V.red }}>{c.ok ? '✓' : '✗'}</span>
+                    </div>
+                  ))}
+                  {confirmId === it.id ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8, paddingTop: 8, borderTop: '1px solid ' + V.rule }}>
+                      <span style={{ fontSize: 12, color: V.ink2 }}>确认移除 {it.name}？</span>
+                      <button onClick={() => setConfirmId(null)} style={{ marginLeft: 'auto', background: 'none', border: 0, fontSize: 12, color: V.grayInk, cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 }}>取消</button>
+                      <button data-t="remove-confirm" onClick={() => { onRemove(it.id); setConfirmId(null); }} style={{ background: 'none', border: 0, fontSize: 12, color: V.red, fontWeight: 600, cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 }}>移除</button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 }}>
+                      <span style={{ fontSize: 12, color: V.grayInk }}>五项全过才算通过</span>
+                      <button data-t="remove" onClick={() => setConfirmId(it.id)} style={{ background: 'none', border: 0, fontSize: 12, color: V.grayInk, cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3, padding: 0 }}>移除</button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {items.length === 0 && <div style={{ fontSize: 13, color: V.grayInk, padding: '16px 0' }}>名单已清空。</div>}
+      </div>
+
+      <div style={{ paddingTop: 8, paddingBottom: 2 }}>
+        <button data-t="refresh-signal" onClick={onRefresh} disabled={refreshing} style={{ width: '100%', height: 44, background: V.ink, color: V.paper, border: 0, fontSize: 14, fontWeight: 600, letterSpacing: '0.05em', cursor: refreshing ? 'default' : 'pointer', opacity: refreshing ? 0.55 : 1 }}>
+          {refreshing ? '刷新中…' : '刷新信号'}
+        </button>
+        <div style={{ fontSize: 12, color: V.grayInk, marginTop: 7, textAlign: 'center' }}>建议 09:45 后操作 · 手动刷新，不是后台监控</div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- 补仓计算 ----------
+function UField({ label, value, onChange, suffix, dataT }) {
+  return (
+    <div style={{ flex: 1, paddingBottom: 5, borderBottom: '1px solid ' + V.rule }}>
+      <div style={{ fontSize: 12, color: V.grayInk, marginBottom: 3 }}>{label}</div>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 5 }}>
+        <input data-t={dataT} value={value} onChange={(e) => onChange(e.target.value)} inputMode="decimal"
+          style={{ width: '100%', minWidth: 0, border: 0, outline: 0, background: 'transparent', fontFamily: V.num, fontWeight: 600, fontSize: 20, color: V.ink, padding: 0, fontVariantNumeric: 'tabular-nums' }} />
+        {suffix && <span style={{ fontSize: 12, color: V.grayInk }}>{suffix}</span>}
+      </div>
+    </div>
+  );
+}
+
+function CalcScreen({ ctx }) {
+  const { onMenu, form, setField, reset } = ctx;
+  const num = (s) => {
+    if (String(s).trim() === '') return 0;
+    const v = parseFloat(String(s).replace(/,/g, ''));
+    return isFinite(v) ? v : NaN;
+  };
+  const cost = num(form.cost), held = num(form.held), addPrice = num(form.price), addQty = num(form.qty);
+  const f1 = num(form.f1), f2 = num(form.f2), f3 = num(form.f3);
+  const fee = (f1 >= 0 ? f1 : NaN) + (f2 >= 0 ? f2 : NaN) + (f3 >= 0 ? f3 : NaN);
+  const ok = isFinite(cost) && cost > 0 && isFinite(held) && held > 0 && isFinite(addPrice) && addPrice > 0 && isFinite(addQty) && addQty > 0 && isFinite(fee) && fee >= 0;
+  const newShares = held + addQty;
+  const newCost = cost * held + addPrice * addQty + fee;
+  const newUnit = newCost / newShares;
+  const delta = cost - newUnit;
+  const dpct = (newUnit / cost - 1) * 100;
+
+  return (
+    <div style={{ height: '100%', background: V.paper, padding: '0 24px', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+      <div style={{ paddingTop: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <MenuBtn onClick={onMenu} />
+        <span style={{ fontSize: 12, color: V.grayInk }}>本地计算</span>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 9 }}>
+        <span style={{ fontSize: 18, fontWeight: 700, letterSpacing: '0.02em' }}>补仓计算</span>
+        <span style={{ fontSize: 12, color: V.grayInk }}>不写入持仓账户</span>
+      </div>
+
+      <div style={{ marginTop: 22, display: 'flex', gap: 22 }}>
+        <UField label="原成本价" value={form.cost} onChange={(v) => setField('cost', v)} dataT="input-cost" />
+        <UField label="原持股数" value={form.held} onChange={(v) => setField('held', v)} dataT="input-held" />
+      </div>
+      <div style={{ marginTop: 15, display: 'flex', gap: 22 }}>
+        <UField label="补仓价" value={form.price} onChange={(v) => setField('price', v)} dataT="input-price" />
+        <UField label="补仓股数" value={form.qty} onChange={(v) => setField('qty', v)} dataT="input-qty" />
+      </div>
+      <div style={{ marginTop: 13, display: 'flex', gap: 14, alignItems: 'flex-end' }}>
+        <span style={{ fontSize: 12, color: V.grayInk, paddingBottom: 7 }}>费用</span>
+        <div style={{ flex: 1 }}><UField label="手续费" value={form.f1} onChange={(v) => setField('f1', v)} dataT="input-f1" /></div>
+        <div style={{ flex: 1 }}><UField label="过户费" value={form.f2} onChange={(v) => setField('f2', v)} dataT="input-f2" /></div>
+        <div style={{ flex: 1 }}><UField label="通信费" value={form.f3} onChange={(v) => setField('f3', v)} dataT="input-f3" /></div>
+      </div>
+
+      <div style={{ position: 'relative', height: 208, marginTop: 28 }}>
+        <div style={{ position: 'absolute', left: 0, top: 0 }}>
+          <div style={{ fontSize: 12, color: V.grayInk }}>原单位成本</div>
+          <div style={{ fontFamily: V.num, fontWeight: 800, fontSize: 34, color: V.grayInk, marginTop: 8, fontVariantNumeric: 'tabular-nums', lineHeight: 1 }}>{ok ? price2(cost) : '—'}</div>
+        </div>
+        <div style={{ position: 'absolute', right: 0, top: 76, textAlign: 'right' }}>
+          <div style={{ fontSize: 12, color: V.grayInk }}>新单位成本</div>
+          <div style={{ fontFamily: V.num, fontWeight: 800, fontSize: 64, color: V.ink, marginTop: 5, fontVariantNumeric: 'tabular-nums', lineHeight: 1, letterSpacing: '-0.02em' }}>{ok ? newUnit.toFixed(2) : '—'}</div>
+        </div>
+        {ok && (
+          <svg width="345" height="208" style={{ position: 'absolute', left: 0, top: 0 }}>
+            <line x1="96" y1="52" x2="162" y2="140" stroke={V.ink} strokeWidth="1.2" opacity="0.5" />
+            <circle cx="162" cy="140" r="3.4" fill={V.red} />
+          </svg>
+        )}
+        {ok && (
+          <div style={{ position: 'absolute', left: 0, top: 158 }}>
+            <div style={{ fontSize: 12, color: V.grayInk }}>降低</div>
+            <div style={{ fontSize: 15, fontWeight: 600, color: V.red, marginTop: 3, letterSpacing: '0.01em' }}>
+              {delta.toFixed(2)} 元 / {pctStr(dpct, 1)}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div style={{ borderTop: '1px solid ' + V.rule, marginTop: 6, paddingTop: 12, display: 'flex' }}>
+        <div style={{ flex: 1 }}>
+          <Label>新总股数</Label>
+          <div style={{ marginTop: 4 }}><Num v={ok ? nf(newShares, 0) : '—'} size={18} /></div>
+        </div>
+        <div style={{ flex: 1, paddingLeft: 12, borderLeft: '1px solid ' + V.rule }}>
+          <Label>新总成本</Label>
+          <div style={{ marginTop: 4 }}><Num v={ok ? nf(newCost, 2) : '—'} size={18} /></div>
+        </div>
+        <div style={{ flex: 1, paddingLeft: 12, borderLeft: '1px solid ' + V.rule }}>
+          <Label>费用合计</Label>
+          <div style={{ marginTop: 4 }}><Num v={ok ? nf(fee, 2) : '—'} size={18} /></div>
+        </div>
+      </div>
+
+      <div style={{ marginTop: 12, fontSize: 12, lineHeight: 1.7, color: V.grayInk, fontFamily: V.mono, letterSpacing: '0.01em' }}>
+        {ok ? <span>({price2(cost)} × {nf(held, 0)} + {price2(addPrice)} × {nf(addQty, 0)} + {nf(fee, 2)}) ÷ {nf(newShares, 0)} = {newUnit.toFixed(4)}</span> : <span style={{ fontFamily: V.sans }}>数字无效或费用为负，不显示有效结果。</span>}
+      </div>
+
+      <div style={{ marginTop: 18, borderTop: '1px solid ' + V.rule, paddingTop: 12 }}>
+        <div style={{ fontSize: 12, color: V.grayInk, lineHeight: 1.8 }}>
+          {ok ? '摊薄后 ' + newUnit.toFixed(2) + ' 仍高于补仓价 ' + price2(addPrice) + '，差额 ' + (newUnit - addPrice).toFixed(2) + ' 元。费用 ' + nf(fee, 2) + ' 已计入新总成本。' : '补全四个数字后显示结果；费用留空按 0，负值不计算。'}
+        </div>
+      </div>
+
+      <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 4 }}>
+        <span style={{ fontSize: 12, color: V.grayInk }}>结果为演示 · 不写入账户</span>
+        <button data-t="calc-reset" onClick={reset} style={{ background: 'none', border: 0, fontSize: 12, color: V.grayInk, textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer', padding: 0 }}>重置</button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- 每台手机 = 独立状态机 ----------
+function AppPhone({ initial }) {
+  const [screen, setScreen] = useState(initial);
+  const [drawer, setDrawer] = useState(false);
+  const [modal, setModal] = useState(null);
+  const [toast, setToast] = useState(null);
+  const [ticker, setTicker] = useState('002402');
+  const [refreshTime, setRefreshTime] = useState(null);
+  const [strat, setStrat] = useState({
+    '002402': { base: 15.80, levels: [16.75, 16.43, 16.12, 15.80, 15.48, 15.17, 14.85] },
+  });
+  const [addedSet, setAddedSet] = useState({});
+  const [scanDetail, setScanDetail] = useState(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanPct, setScanPct] = useState(0);
+  const [items, setItems] = useState(WATCH_ITEMS);
+  const [expanded, setExpanded] = useState('csbm');
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastRefresh, setLastRefresh] = useState('09:47');
+  const [confirmId, setConfirmId] = useState(null);
+  const [form, setForm] = useState({ cost: '16.38', held: '2,200', price: '14.90', qty: '1,000', f1: '5.00', f2: '0.20', f3: '1.00' });
+
+  const toastTimer = useRef(null);
+  const showToast = (text) => {
+    setToast(text);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 2000);
+  };
+  useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
+
+  const scanTimer = useRef(null);
+  useEffect(() => {
+    if (!scanning) return;
+    scanTimer.current = setInterval(() => {
+      setScanPct((p) => {
+        if (p >= 100) {
+          clearInterval(scanTimer.current);
+          setTimeout(() => { setScanning(false); setScanPct(0); showToast('扫描完成 · 5,428 只 → 4 只'); }, 240);
+          return 100;
+        }
+        return Math.min(100, p + 7);
+      });
+    }, 72);
+    return () => clearInterval(scanTimer.current);
+  }, [scanning]);
+
+  const refreshTimer = useRef(null);
+
+  const ctxGrid = {
+    ticker, setTicker, strat,
+    onMenu: () => setDrawer(true),
+    onRefresh: () => { setRefreshTime('15:20'); showToast('行情已刷新 · 12-04 15:20'); },
+    onRecords: () => setModal('records'),
+    onUpdate: () => setModal('update'),
+    refreshTime,
+  };
+
+  const ctxScan = {
+    onMenu: () => setDrawer(true),
+    onOpenRow: (code) => setScanDetail(code),
+    onCloseDetail: () => setScanDetail(null),
+    addedSet,
+    detail: scanDetail,
+    onAdd: (code) => {
+      setAddedSet((s) => ({ ...s, [code]: true }));
+      const r = SCAN_ROWS.find((x) => x.code === code);
+      showToast('已加入观察 · ' + r.name);
+    },
+    onAdjust: () => setModal('adjust'),
+    scanning, scanPct,
+    onRescan: () => {
+      if (scanning) return;
+      setScanDetail(null);
+      setScanPct(0);
+      setScanning(true);
+    },
+  };
+
+  const ctxWatch = {
+    onMenu: () => setDrawer(true),
+    items, expanded, setExpanded,
+    refreshing, lastRefresh,
+    onRefresh: () => {
+      if (refreshing) return;
+      setRefreshing(true);
+      refreshTimer.current = setTimeout(() => {
+        setRefreshing(false);
+        setLastRefresh('09:49');
+        showToast('信号已刷新 · 09:49');
+      }, 1200);
+    },
+    onRemove: (id) => {
+      const it = items.find((x) => x.id === id);
+      setItems((list) => list.filter((x) => x.id !== id));
+      setExpanded(null);
+      showToast('已移除 · ' + it.name);
+    },
+    confirmId, setConfirmId,
+  };
+
+  const ctxCalc = {
+    onMenu: () => setDrawer(true),
+    form,
+    setField: (k, v) => setForm((f) => ({ ...f, [k]: v })),
+    reset: () => setForm({ cost: '16.38', held: '2,200', price: '14.90', qty: '1,000', f1: '5.00', f2: '0.20', f3: '1.00' }),
+  };
+
+  useEffect(() => () => { if (refreshTimer.current) clearTimeout(refreshTimer.current); }, []);
+
+  const time = screen === 'watch' ? '9:47' : '15:20';
+
+  return (
+    <IosFrame time={time} battery={initial === 'watch' ? 62 : 86} screenBg={V.paper}>
+      <div style={{ height: '100%', position: 'relative' }}>
+        {screen === 'grid' && <GridScreen ctx={ctxGrid} />}
+        {screen === 'scan' && <ScanScreen ctx={ctxScan} />}
+        {screen === 'watch' && <WatchScreen ctx={ctxWatch} />}
+        {screen === 'calc' && <CalcScreen ctx={ctxCalc} />}
+        {drawer && (
+          <Drawer screen={screen} onPick={(id) => { setScreen(id); setDrawer(false); }} onClose={() => setDrawer(false)} themeTime={time} />
+        )}
+        {modal === 'records' && <RecordsSheet onClose={() => setModal(null)} onToast={showToast} />}
+        {modal === 'update' && (
+          <UpdateSheet ticker={ticker} onClose={() => setModal(null)}
+            onConfirm={(lv, base) => {
+              setStrat((s) => ({ ...s, [ticker]: { base, levels: lv } }));
+              setModal(null);
+              showToast('策略已更新 · 基准 ' + price2(base));
+            }} />
+        )}
+        {modal === 'adjust' && <AdjustSheet onClose={() => setModal(null)} />}
+        <Toast text={toast} />
+      </div>
+    </IosFrame>
+  );
+}
+
+Object.assign(window, { AppPhone, Drawer, GridScreen, ScanScreen, WatchScreen, CalcScreen, TriggerRuler, UpdateSheet, RecordsSheet });
+</script>
+
+<!-- ============ 4. 展示板 ============ -->
+<script type="text/babel">
+const BOARD_W = 1440;
+const BOARD_H = 2220;
+
+function PhoneSlot({ id, initial, x, phoneTop, scale, zh, en, desc }) {
+  const S = 417, H = 876;
+  const w = Math.round(S * scale), h = Math.round(H * scale);
+  const top = phoneTop - 52;
+  return (
+    <div style={{ position: 'absolute', left: x, top: top, width: w }}>
+      <div style={{ height: 44 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, height: 12 }}>
+          <div style={{ width: 22, height: 1, background: '#B9B3A4' }} />
+          <span style={{ fontFamily: V.sans, fontSize: 13, fontWeight: 600, letterSpacing: '0.02em' }}>{zh}</span>
+          <span style={{ fontFamily: V.mono, fontSize: 11, color: V.gray, letterSpacing: '0.08em' }}>{en}</span>
+        </div>
+        <div style={{ fontFamily: V.sans, fontSize: 12, color: V.grayInk, marginTop: 6, lineHeight: 1.5, whiteSpace: 'nowrap' }}>{desc}</div>
+      </div>
+      <div data-phone={id} style={{ width: w, height: h, marginTop: 8, overflow: 'hidden' }}>
+        <div style={{ width: S, height: H, transform: 'scale(' + scale + ')', transformOrigin: 'top left' }}>
+          <AppPhone initial={initial} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DrawerCard() {
+  return (
+    <div style={{ width: 270, background: '#FFFDF6', border: '1px solid #111', padding: '18px 18px 16px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <GridGlyph size={15} />
+        <span style={{ fontFamily: V.num, fontSize: 11, fontWeight: 600, letterSpacing: '0.16em', textTransform: 'capitalize' }}>Grid Strategy</span>
+      </div>
+      <div style={{ fontSize: 12, color: '#6E695D', marginTop: 7 }}>本地账本 · 不登录券商</div>
+      <div style={{ marginTop: 14, borderTop: '1px solid #DED8C9' }}>
+        <div style={{ position: 'relative', padding: '10px 0 10px 10px', borderBottom: '1px solid #DED8C9' }}>
+          <span style={{ position: 'absolute', left: 0, top: 10, bottom: 10, width: 2, background: '#E23B22' }} />
+          <span style={{ fontSize: 14, fontWeight: 700 }}>网格策略</span>
+          <span style={{ float: 'right', fontSize: 12, color: '#6E695D', lineHeight: '20px' }}>当前</span>
+        </div>
+        <div style={{ padding: '10px 0 10px 10px', borderBottom: '1px solid #DED8C9', fontSize: 14, color: '#6E695D' }}>换手率选股</div>
+        <div style={{ padding: '10px 0 10px 10px', borderBottom: '1px solid #DED8C9', fontSize: 14, color: '#6E695D' }}>补仓计算</div>
+      </div>
+      <div style={{ fontSize: 12, color: '#6E695D', marginTop: 12 }}>本地数据 · 无账户 · 不交易</div>
+      <div style={{ borderTop: '1px solid #DED8C9', marginTop: 10, paddingTop: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+          <span style={{ fontSize: 12, color: '#6E695D' }}>iOS 签名</span>
+          <span style={{ fontSize: 12, color: '#6E695D' }}>临近到期</span>
+        </div>
+        <div style={{ fontFamily: V.sans, fontSize: 16, fontWeight: 700, color: '#E23B22', marginTop: 5 }}>剩余 8 天 6 小时</div>
+        <div style={{ marginTop: 4 }}>
+          <span style={{ fontFamily: V.mono, fontSize: 12, color: '#6E695D' }}>到期 12-13 02:18</span>
+        </div>
+        <div style={{ height: 3, background: '#E7E3D8', marginTop: 6, position: 'relative' }}>
+          <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '16%', background: '#E23B22' }} />
+        </div>
+      </div>
+      <div style={{ fontSize: 12, color: '#6E695D', marginTop: 10 }}>北京时间 15:20 · 浅色</div>
+    </div>
+  );
+}
+
+function CloseChart() {
+  const data = TICKERS['002402'].close20;
+  const W = 914, H = 190, padT = 26, padB = 34;
+  const max = 16.87, min = 14.06;
+  const x = (i) => 8 + (i / (data.length - 1)) * (W - 16);
+  const y = (v) => padT + (max - v) / (max - min) * (H - padT - padB);
+  const pts = data.map((v, i) => x(i) + ',' + y(v)).join(' ');
+  const maY = y(15.45);
+  return (
+    <svg width={W} height={H} style={{ display: 'block' }}>
+      <line x1="0" y1={H - padB + 6} x2={W} y2={H - padB + 6} stroke="#DED8C9" strokeWidth="1" />
+      <line x1="0" y1={maY} x2={W} y2={maY} stroke="#9B968A" strokeWidth="1" strokeDasharray="6 6" />
+      <polyline points={pts} fill="none" stroke="#111111" strokeWidth="1.6" strokeLinejoin="round" />
+      {data.map((v, i) => (i % 5 === 4 && i !== data.length - 1) ? <circle key={i} cx={x(i)} cy={y(v)} r="1.8" fill="#9B968A" /> : null)}
+      <circle cx={x(data.length - 1)} cy={y(14.99)} r="4.2" fill="#E23B22" />
+      <text x={x(2) + 10} y={y(16.87) - 5} fill="#6E695D" fontSize="12" fontFamily={V.mono}>20 日高 16.87</text>
+      <text x={x(9)} y={y(14.06) + 19} fill="#6E695D" fontSize="12" fontFamily={V.mono} textAnchor="middle">20 日低 14.06</text>
+      <text x="2" y={maY + 15} fill="#6E695D" fontSize="12" fontFamily={V.mono}>MA20 15.45（虚线）</text>
+      <text x={W - 4} y={y(14.99) + 18} fill="#E23B22" fontSize="12" fontFamily={V.mono} textAnchor="end">收盘 14.99</text>
+    </svg>
+  );
+}
+
+function Board() {
+  return (
+    <div style={{ width: BOARD_W, minHeight: BOARD_H, background: V.paper, position: 'relative', overflow: 'hidden' }}>
+      <div className="board-grid-bg" style={{ position: 'absolute', inset: 0 }} />
+
+      <div style={{ position: 'absolute', left: 56, top: 42, width: 1328 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <GridGlyph size={17} />
+            <span style={{ fontFamily: V.num, fontSize: 12, fontWeight: 600, letterSpacing: '0.16em' }}>Grid Strategy</span>
+            <span style={{ width: 26, height: 1, background: '#111' }} />
+            <span style={{ fontSize: 12, color: V.grayInk }}>方向三 · 判断</span>
+          </div>
+          <span style={{ fontFamily: V.mono, fontSize: 12, color: V.grayInk }}>2026-12-04 收盘，北京时间 15:20</span>
+        </div>
+      </div>
+
+      <div style={{ position: 'absolute', left: 56, top: 86 }}>
+        <div style={{ fontFamily: V.sans, fontSize: 200, fontWeight: 900, lineHeight: 0.96, letterSpacing: '-0.055em', whiteSpace: 'nowrap' }}>
+          先不加<span style={{ display: 'inline-block', width: 22, height: 22, borderRadius: '50%', background: V.red, marginLeft: 10, verticalAlign: 'baseline' }} />
+        </div>
+      </div>
+
+      <div style={{ position: 'absolute', left: 58, top: 300, width: 800 }}>
+        <div style={{ fontFamily: V.sans, fontSize: 20, lineHeight: 1.55, letterSpacing: '0.01em' }}>
+          两档买点已到，现价还在 MA20 之下 —— 规则把该说的话说完了。
+        </div>
+        <div style={{ fontFamily: V.sans, fontSize: 15, lineHeight: 1.78, color: V.grayInk, marginTop: 12, letterSpacing: '0.01em' }}>
+          form 来自内容：核心不是行情，是「按规则，现在该不该动」。所以判断句占掉半屏，六段触发尺只量到没到位，三格证据只回答为什么；朱红只出现在触发了没有、现在要不要动。
+        </div>
+      </div>
+
+      <div style={{ position: 'absolute', left: 56, top: 410, width: 1328, height: 1, background: V.red }} />
+      <div style={{ position: 'absolute', left: 56, top: 420, width: 1000, display: 'flex', justifyContent: 'space-between' }}>
+        <span style={{ fontSize: 12, color: V.grayInk, letterSpacing: '0.02em' }}>四屏：网格判断、换手扫描、次日复核、补仓测算</span>
+        <span style={{ fontSize: 12, color: V.grayInk, letterSpacing: '0.02em' }}>行情 2026-12-04 收盘，持仓与复核为演示</span>
+      </div>
+
+      <div style={{ position: 'absolute', left: 1114, top: 78 }}>
+        <div style={{ fontFamily: V.mono, fontSize: 12, color: V.grayInk, marginBottom: 10 }}>抽屉 · 本地签名（静态特写）</div>
+        <DrawerCard />
+        <div style={{ width: 270, fontSize: 12, color: V.grayInk, lineHeight: 1.75, marginTop: 14 }}>
+          参考板量测：浅色底为主，最大单色 16%，彩色面积 35%，上下十段内容 5–13%。所以不堆卡片 —— 一句判断撑住，其余退成细线和小字。
+        </div>
+      </div>
+
+      <PhoneSlot id="grid" initial="grid" x={56} phoneTop={516} scale={0.90}
+        zh="网格策略 · 判断" en="verdict" desc="半屏只有一句话；六段尺和三格证据都替它作证。" />
+      <PhoneSlot id="scan" initial="scan" x={520} phoneTop={582} scale={0.78}
+        zh="换手率选股 · 扫描" en="sieve" desc="5,428 只筛到 4 只；递进靠字号，不靠列表。" />
+      <PhoneSlot id="watch" initial="watch" x={1000} phoneTop={660} scale={0.76}
+        zh="次日观察 · 复核" en="recheck" desc="4 只在册，2 过 2 不过；09:45 之后手动刷。" />
+
+      <div style={{ position: 'absolute', left: 470, top: 1382, width: 914 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', borderTop: '1px solid #DED8C9', paddingTop: 9 }}>
+          <span style={{ fontSize: 12, color: V.grayInk }}>近 20 日收盘 · 和而泰 002402（实况）</span>
+          <span style={{ fontSize: 12, color: V.grayInk }}>末点 14.99 收在 MA20 下面</span>
+        </div>
+        <div style={{ marginTop: 6 }}><CloseChart /></div>
+      </div>
+
+      <PhoneSlot id="calc" initial="calc" x={56} phoneTop={1424} scale={0.78}
+        zh="补仓计算 · 测算" en="after" desc="16.38 降到 15.92；一条下降线，不是一张表。" />
+
+      <div style={{ position: 'absolute', left: 470, top: 1680, width: 914 }}>
+        <div style={{ borderTop: '1px solid #DED8C9', display: 'flex', gap: 26, paddingTop: 12 }}>
+          <div style={{ width: 380 }}>
+            <div style={{ fontSize: 12, color: V.grayInk, letterSpacing: '0.06em', marginBottom: 8 }}>来源</div>
+            <div style={{ fontSize: 12, lineHeight: 1.8, color: '#3B3833' }}>
+              借 Bevel「大状态 + 三项指标 + 一句人话建议」的机制；不借天蓝淡紫、圆环与玻璃卡。<br /><br />
+              行情为 2026-12-04 收盘实况（腾讯行情公开接口）。持仓、成交、快照、复核、签名为演示。<br />
+              规则提示，不构成投资建议。
+            </div>
+          </div>
+          <div style={{ width: 270 }}>
+            <div style={{ fontSize: 12, color: V.grayInk, letterSpacing: '0.06em', marginBottom: 8 }}>色板</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px 16px' }}>
+              {[
+                ['#F7F5EE', '纸白'], ['#111111', '墨'], ['#E23B22', '朱红'],
+                ['#9B968A', '灰'], ['#E7E3D8', '轨道'], ['#157347', '跌'],
+              ].map((c) => (
+                <div key={c[0]} style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <span style={{ width: 16, height: 16, background: c[0], border: c[0] === '#F7F5EE' ? '1px solid #DED8C9' : 'none' }} />
+                  <span style={{ fontFamily: V.mono, fontSize: 12, color: '#3B3833' }}>{c[0]}</span>
+                  <span style={{ fontSize: 12, color: V.grayInk }}>{c[1]}</span>
+                </div>
+              ))}
+            </div>
+            <div style={{ fontSize: 12, lineHeight: 1.85, color: '#3B3833', marginTop: 12 }}>
+              朱红只给触发与现在。<br />绿只给跌。<br />灰只给次要读数。
+            </div>
+          </div>
+          <div style={{ width: 170 }}>
+            <div style={{ fontSize: 12, color: V.grayInk, letterSpacing: '0.06em', marginBottom: 8 }}>字体</div>
+            <div style={{ fontSize: 12, lineHeight: 1.9, color: '#3B3833' }}>
+              <div>Noto Sans SC 900　判断句</div>
+              <div>Archivo 800　数字</div>
+              <div>IBM Plex Mono 400　标签</div>
+            </div>
+          </div>
+        </div>
+        <div style={{ borderTop: '1px solid #DED8C9', marginTop: 20, paddingTop: 10, display: 'flex', justifyContent: 'space-between' }}>
+          <span style={{ fontSize: 12, color: V.grayInk }}>结构：半屏判断句、六段触发尺、三格证据、一条细线分开为什么与怎么做</span>
+          <span style={{ fontSize: 12, color: V.grayInk }}>标记：2×3 网格 + 现价点</span>
+        </div>
+        <div style={{ fontSize: 12, color: V.grayInk, lineHeight: 1.7, marginTop: 16, maxWidth: 700 }}>
+          交互：四台都能点。左上菜单开抽屉，抽屉可切页；记录与快照、扫描五项详情、刷新信号、补仓输入都可用。
+        </div>
+        <div style={{ borderTop: '1px solid #DED8C9', marginTop: 16, paddingTop: 10, display: 'flex', justifyContent: 'space-between' }}>
+          <span style={{ fontSize: 12, color: V.grayInk }}>口径：涨跌红涨绿跌；判断与触发动朱红；未触发只描线。</span>
+          <span style={{ fontSize: 12, color: V.grayInk }}>数字保留两位小数</span>
+        </div>
+      </div>
+
+      <div style={{ position: 'absolute', left: 56, top: 2155, width: 1328, borderTop: '1px solid #111', paddingTop: 10, display: 'flex', justifyContent: 'space-between' }}>
+        <span style={{ fontSize: 12, color: V.grayInk, letterSpacing: '0.03em' }}>Grid Strategy　方向三「判断 / VERDICT」　2026-12-04　不构成投资建议</span>
+        <span style={{ fontSize: 12, color: V.grayInk, letterSpacing: '0.03em' }}>React 18.3.1　单文件</span>
+      </div>
+    </div>
+  );
+}
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<Board />);
+</script>
+</body>
+</html>

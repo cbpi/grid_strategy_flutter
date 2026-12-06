@@ -1,0 +1,2600 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>01 / 刻度台 · Grid Strategy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700;900&display=swap');
+
+:root { color-scheme: dark; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #0A0C0B; color: #ECE9E0; }
+body {
+  font-family: 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+#root { width: 1440px; min-height: 100vh; background: #0A0C0B; }
+
+.tick-screen {
+  position: relative;
+  width: 393px;
+  height: 764px;
+  overflow: hidden;
+  background: #0E100F;
+  color: #ECE9E0;
+  font-family: 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+}
+.tick-screen button {
+  font: inherit; color: inherit; background: none; border: 0; padding: 0;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.tick-num { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+.tick-cn { font-family: 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', sans-serif; }
+.tick-latin { font-family: 'Archivo', 'Helvetica Neue', Arial, sans-serif; }
+
+.tick-scroll { overflow-y: auto; overflow-x: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.tick-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+.tick-input {
+  background: transparent; border: 0;
+  border-bottom: 1px solid rgba(236,233,224,0.16);
+  color: #ECE9E0; font-family: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+  font-size: 16px; font-weight: 500; padding: 6px 0 7px; width: 100%;
+  outline: none; border-radius: 0; -webkit-appearance: none;
+}
+.tick-input:focus { border-bottom-color: #ECE9E0; }
+.tick-input::placeholder { color: #8C908A; }
+
+@keyframes tickSheetUp { from { transform: translateY(16px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+@keyframes tickFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tickToastIn { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes tickSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes tickGrow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+.tick-sheet { animation: tickSheetUp 220ms cubic-bezier(.2,.7,.2,1) both; }
+.tick-fade { animation: tickFadeIn 200ms ease both; }
+.tick-spin { animation: tickSpin 900ms linear infinite; }
+.tick-grow { transform-origin: left center; animation: tickGrow 1200ms linear both; }
+.tick-toast { animation: tickToastIn 160ms ease both; }
+</style>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.25.6/babel.min.js" crossorigin="anonymous"></script>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+/* ==========================================================================
+   01 / 刻度台 / TICK
+   Grid Strategy — a personal instrument for reading six fixed price points.
+   Form comes from the content: six grid levels are six fixed points on the
+   price axis, so the screen is one vertical ruler, drawn to true proportion.
+   ========================================================================== */
+
+const { useState, useEffect, useRef } = React;
+
+const T = {
+  bg:       '#0E100F',
+  panel:    '#151816',
+  panelHi:  '#1A1E1B',
+  ivory:    '#ECE9E0',
+  muted:    '#8C908A',
+  dim:      '#7E827B',
+  amber:    '#D9A441',
+  sell:     '#B5533C',
+  buy:      '#5F8268',
+  sellInk:  '#C87860',
+  buyInk:   '#7F9E88',
+  line:     'rgba(236,233,224,0.14)',
+  lineSoft: 'rgba(236,233,224,0.08)',
+  boardBg:  '#0A0C0B',
+  board:    '#151816',
+  boardLine:'rgba(236,233,224,0.10)',
+};
+
+const F = {
+  mono:  "'IBM Plex Mono', 'Noto Sans SC', 'PingFang SC', ui-monospace, SFMono-Regular, Menlo, monospace",
+  cn:    "'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', sans-serif",
+  latin: "'Archivo', 'Helvetica Neue', Arial, sans-serif",
+};
+
+const MINUS = '\u2212';
+const X_TIMES = '\u00d7';
+
+function fmt2(n) {
+  if (!isFinite(n)) return '—';
+  return Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace('-', MINUS);
+}
+function fmt0(n) {
+  return n.toLocaleString('en-US', { maximumFractionDigits: 0 });
+}
+function signed(n, d = 2) {
+  if (!isFinite(n)) return '—';
+  const a = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  return (n < 0 ? MINUS : '') + a;
+}
+function signedPct(n, d = 2) {
+  if (!isFinite(n)) return '—';
+  const a = Math.abs(n).toFixed(d);
+  return (n > 0 ? '+' : n < 0 ? MINUS : '') + a + '%';
+}
+function pctAxis(p) {
+  if (p === 0) return '0%';
+  return (p > 0 ? '+' : MINUS) + Math.abs(p) + '%';
+}
+function round2(n) { return Math.round(n * 100) / 100; }
+function priceOf(base, pct) { return round2(base * (1 + pct / 100)); }
+function inked(n) { return n < 0 ? T.buyInk : T.sellInk; }
+
+/* --------------------------------------------------------------------------
+   iOS frame — copied verbatim from the skill asset. Do not rewrite the
+   Dynamic Island, status bar or home indicator. The screenBg is passed by
+   each phone so the 54px status strip shares the app's graphite ground.
+   -------------------------------------------------------------------------- */
+const iosFrameStyles = {
+  wrapper: {
+    display: 'inline-block',
+    padding: 12,
+    background: '#000',
+    borderRadius: 60,
+    boxShadow: '0 0 0 2px #1f2937, 0 20px 60px rgba(0,0,0,0.3)',
+    position: 'relative',
+  },
+  screen: {
+    position: 'relative',
+    borderRadius: 48,
+    overflow: 'hidden',
+    background: '#fff',
+  },
+  statusBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 54,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '0 32px 0 32px',
+    fontSize: 16,
+    fontWeight: 600,
+    fontFamily: '-apple-system, "SF Pro Text", sans-serif',
+    zIndex: 20,
+    pointerEvents: 'none',
+  },
+  dynamicIsland: {
+    position: 'absolute',
+    top: 12,
+    left: '50%',
+    transform: 'translateX(-50%)',
+    width: 124,
+    height: 36,
+    background: '#000',
+    borderRadius: 999,
+    zIndex: 30,
+  },
+  statusIcons: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+  },
+  signalIcon: {
+    display: 'flex',
+    alignItems: 'flex-end',
+    gap: 2,
+    height: 12,
+  },
+  signalBar: {
+    width: 3,
+    background: 'currentColor',
+    borderRadius: 1,
+  },
+  wifiIcon: {
+    width: 16,
+    height: 12,
+    position: 'relative',
+  },
+  batteryIcon: {
+    width: 26,
+    height: 12,
+    border: '1.5px solid currentColor',
+    borderRadius: 3,
+    padding: 1,
+    position: 'relative',
+    opacity: 0.8,
+  },
+  batteryCap: {
+    position: 'absolute',
+    top: 3,
+    right: -3,
+    width: 2,
+    height: 6,
+    background: 'currentColor',
+    borderRadius: '0 1px 1px 0',
+  },
+  content: {
+    position: 'absolute',
+    top: 54,
+    left: 0,
+    right: 0,
+    bottom: 34,
+    overflow: 'auto',
+  },
+  homeIndicator: {
+    position: 'absolute',
+    bottom: 10,
+    left: '50%',
+    transform: 'translateX(-50%)',
+    width: 140,
+    height: 5,
+    background: 'rgba(0,0,0,0.3)',
+    borderRadius: 999,
+    zIndex: 10,
+  },
+  homeIndicatorDark: {
+    background: 'rgba(255,255,255,0.5)',
+  },
+};
+
+function IosFrame({
+  children,
+  width = 393,
+  height = 852,
+  time = '9:41',
+  battery = 100,
+  darkMode = false,
+  showStatusBar = true,
+  showDynamicIsland = true,
+  showHomeIndicator = true,
+  screenBg,
+}) {
+  const textColor = darkMode ? '#fff' : '#000';
+
+  return (
+    <div style={iosFrameStyles.wrapper}>
+      <div style={{
+        ...iosFrameStyles.screen,
+        width,
+        height,
+        background: screenBg || (darkMode ? '#000' : '#fff'),
+      }}>
+        {showStatusBar && (
+          <div data-lint-skip="" style={{ ...iosFrameStyles.statusBar, color: textColor }}>
+            <span>{time}</span>
+            <div style={iosFrameStyles.statusIcons}>
+              <div style={iosFrameStyles.signalIcon}>
+                <div style={{ ...iosFrameStyles.signalBar, height: 4 }} />
+                <div style={{ ...iosFrameStyles.signalBar, height: 6 }} />
+                <div style={{ ...iosFrameStyles.signalBar, height: 9 }} />
+                <div style={{ ...iosFrameStyles.signalBar, height: 11 }} />
+              </div>
+              <svg width="16" height="12" viewBox="0 0 16 12" fill="none" style={{ color: textColor }}>
+                <path d="M8 11.5a1 1 0 100-2 1 1 0 000 2z" fill="currentColor" />
+                <path d="M3 7.5a7 7 0 0110 0" stroke="currentColor" strokeWidth="1.3" fill="none" strokeLinecap="round" />
+                <path d="M1 4.5a11 11 0 0114 0" stroke="currentColor" strokeWidth="1.3" fill="none" strokeLinecap="round" opacity="0.7" />
+              </svg>
+              <div style={iosFrameStyles.batteryIcon}>
+                <div style={{
+                  width: `${battery}%`,
+                  height: '100%',
+                  background: 'currentColor',
+                  borderRadius: 1,
+                  opacity: 0.9,
+                }} />
+                <div style={iosFrameStyles.batteryCap} />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showDynamicIsland && <div style={iosFrameStyles.dynamicIsland} />}
+
+        <div style={iosFrameStyles.content}>
+          {children}
+        </div>
+
+        {showHomeIndicator && (
+          <div style={{
+            ...iosFrameStyles.homeIndicator,
+            ...(darkMode ? iosFrameStyles.homeIndicatorDark : {}),
+          }} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+if (typeof window !== 'undefined') {
+  window.IosFrame = IosFrame;
+}
+
+/* --------------------------------------------------------------------------
+   Facts —行情 from Tencent public quote, 2026-12-04 close; holdings / records /
+   review minutes are demo data. Numbers follow product-facts.md.
+   -------------------------------------------------------------------------- */
+const TICKER_ORDER = ['002402', '600326', '002639'];
+const QUOTES = {
+  '002402': {
+    code: '002402', name: '和而泰', price: 14.99, change: -3.66, prev: 15.56,
+    open: 15.65, high: 15.93, low: 14.93, ma20: 15.45, maDev: -3.0,
+    high20: 16.87, low20: 14.06, day20: -6.89, refreshed: '20:17',
+    closes: [16.35, 16.69, 16.87, 16.41, 16.25, 15.66, 15.81, 15.55, 15.02, 14.06, 14.55, 15.04, 14.26, 14.12, 15.12, 15.73, 15.23, 15.67, 15.56, 14.99],
+  },
+  '600326': {
+    code: '600326', name: '西藏天路', price: 5.00, change: -4.58, prev: null,
+    open: 5.24, high: 5.26, low: 4.98, ma20: 5.35, maDev: null,
+    high20: null, low20: null, day20: -17.36, refreshed: '20:17',
+  },
+  '002639': {
+    code: '002639', name: '雪人集团', price: 12.05, change: -8.02, prev: null,
+    open: 12.75, high: 12.93, low: 11.97, ma20: 13.54, maDev: null,
+    high20: null, low20: null, day20: -16.90, refreshed: '20:17',
+  },
+};
+const HOLDING = {
+  shares: 2200, cost: 16.38, unrealized: -3058.00, realized: 410.00, sellable: 2200,
+};
+const GRID_PCTS = [6, 4, 2, 0, -2, -4, -6];
+const DEFAULT_BASE = 15.80;
+const SHARES_PER_STEP = 500;
+
+const RECORDS = [
+  { id: 'r1', date: '11-28', time: '14:52', side: '买入', shares: 500, price: 15.80, amount: 7900.00 },
+  { id: 'r2', date: '11-20', time: '10:18', side: '卖出', shares: 500, price: 17.20, amount: 8600.00, realized: 410.00 },
+  { id: 'r3', date: '11-12', time: '14:03', side: '买入', shares: 1000, price: 16.05, amount: 16050.00 },
+];
+const SNAPSHOTS = [
+  { id: 's1', date: '11-28', time: '15:08', price: 15.82, ma20: 15.60, shares: 2200, cost: 16.38, base: 15.80 },
+  { id: 's2', date: '11-27', time: '15:06', price: 16.10, ma20: 15.72, shares: 2200, cost: 16.38, base: 16.10 },
+  { id: 's3', date: '11-26', time: '14:58', price: 16.05, ma20: 15.80, shares: 2200, cost: 16.38, base: 16.05 },
+];
+const LOGS = [
+  { id: 'l1', date: '11-28', time: '14:52', text: '更新策略 · 基准 15.80' },
+  { id: 'l2', date: '11-27', time: '15:10', text: '载入快照 · 11-27' },
+  { id: 'l3', date: '11-26', time: '10:35', text: '重置账户' },
+];
+
+const SCAN_DEFAULT_PARAMS = { small: 8, mid: 10, big: 5, vol: 1.5, cap: 24 };
+const SCAN_ROWS = [
+  {
+    code: '000158', name: '常山北明', price: 24.19, change: 8.18, turnover: 32.39,
+    vr: 6.55, mcap: '384.78 亿', ma5: 20.43, ma10: 17.11, ma20: 14.41, gain20: 117.7,
+    status: 'candidate', note: '放量上涨',
+    checks: [
+      { label: '量比 ≥ 1.50×', value: '6.55×', pass: true },
+      { label: '收盘 ≥ 开盘', value: '收盘 24.19 元', pass: true },
+      { label: '收盘 ≥ MA5', value: '24.19 高于 20.43', pass: true },
+      { label: '非下跌趋势', value: '高于 MA20 14.41；MA5 20.43 ≥ MA10 17.11', pass: true },
+      { label: '非高位放量滞涨', value: '20 日 +117.7%，量比与 +8.18% 涨幅同步', pass: true },
+    ],
+  },
+  {
+    code: '600839', name: '四川长虹', price: 8.60, change: 9.97, turnover: 16.38,
+    vr: 3.06, mcap: '396.89 亿', ma5: 7.65, ma10: 6.76, ma20: 6.00, gain20: 67.6,
+    status: 'candidate', note: '涨停放量',
+    checks: [
+      { label: '量比 ≥ 1.50×', value: '3.06×', pass: true },
+      { label: '收盘 ≥ 开盘', value: '收盘 8.60 元', pass: true },
+      { label: '收盘 ≥ MA5', value: '8.60 高于 7.65', pass: true },
+      { label: '非下跌趋势', value: '高于 MA20 6.00；MA5 7.65 ≥ MA10 6.76', pass: true },
+      { label: '非高位放量滞涨', value: '20 日 +67.6%，量比与 +9.97% 涨幅同步', pass: true },
+    ],
+  },
+  {
+    code: '002131', name: '利欧股份', price: 4.59, change: 4.32, turnover: 20.82,
+    vr: 3.54, mcap: '268.74 亿', ma5: 4.19, ma10: 3.95, ma20: 3.98, gain20: 7.7,
+    status: 'candidate', note: '低位平台突破',
+    checks: [
+      { label: '量比 ≥ 1.50×', value: '3.54×', pass: true },
+      { label: '收盘 ≥ 开盘', value: '收盘 4.59 元', pass: true },
+      { label: '收盘 ≥ MA5', value: '4.59 高于 4.19', pass: true },
+      { label: '非下跌趋势', value: '高于 MA20 3.98；MA5 4.19 ≥ MA10 3.95', pass: true },
+      { label: '非高位放量滞涨', value: '20 日 +7.7%，量比与 +4.32% 涨幅同步', pass: true },
+    ],
+  },
+  {
+    code: '002261', name: '拓维信息', price: 32.36, change: 4.79, turnover: 31.15,
+    vr: 3.86, mcap: '370.88 亿', ma5: 29.44, ma10: 25.02, ma20: 23.56, gain20: 48.7,
+    status: 'candidate', note: '上涨途中整理后放量',
+    checks: [
+      { label: '量比 ≥ 1.50×', value: '3.86×', pass: true },
+      { label: '收盘 ≥ 开盘', value: '收盘 32.36 元', pass: true },
+      { label: '收盘 ≥ MA5', value: '32.36 高于 29.44', pass: true },
+      { label: '非下跌趋势', value: '高于 MA20 23.56；MA5 29.44 ≥ MA10 25.02', pass: true },
+      { label: '非高位放量滞涨', value: '20 日 +48.7%，量比与 +4.79% 涨幅同步', pass: true },
+    ],
+  },
+  {
+    code: '300339', name: '润和软件', price: 42.40, change: 0.95, turnover: 17.65,
+    vr: 3.20, mcap: '329.74 亿', ma5: 41.94, ma10: 35.86, ma20: 33.11, gain20: 35.8,
+    status: 'fail', note: '高位放量滞涨',
+    checks: [
+      { label: '量比 ≥ 1.50×', value: '3.20×', pass: true },
+      { label: '收盘 ≥ 开盘', value: '收盘 42.40 元', pass: true },
+      { label: '收盘 ≥ MA5', value: '42.40 高于 41.94', pass: true },
+      { label: '非下跌趋势', value: '高于 MA20 33.11；MA5 41.94 ≥ MA10 35.86', pass: true },
+      { label: '非高位放量滞涨', value: '20 日 +35.8% 高位；换手 17.65%、量比 3.20×，收盘仅 +0.95%', pass: false },
+    ],
+  },
+  {
+    code: '002639', name: '雪人集团', price: 12.05, change: -8.02, turnover: 11.28,
+    vr: 0.77, mcap: '79.55 亿', ma5: 12.70, ma10: 12.50, ma20: 13.54, gain20: -16.9,
+    status: 'fail', note: '下跌趋势', open: 12.75,
+    checks: [
+      { label: '量比 ≥ 1.50×', value: '0.77× 低于 1.50×', pass: false },
+      { label: '收盘 ≥ 开盘', value: '收盘 12.05 低于开盘 12.75', pass: false },
+      { label: '收盘 ≥ MA5', value: '12.05 低于 12.70', pass: false },
+      { label: '非下跌趋势', value: '收盘低于 MA20 13.54；20 日 −16.90%', pass: false },
+      { label: '非高位放量滞涨', value: '20 日 −16.90%，不在高位', pass: true },
+    ],
+  },
+];
+
+const WATCH_SEED = [
+  {
+    code: '000158', name: '常山北明', price: 24.86, prev: 24.19, ma5: 20.43, ma10: 17.11,
+    avg: 24.51, low: 24.08, bounce: 3.2, pass: true, days: 2, note: '五项全过',
+    checks: [
+      { label: '现价 / 昨收', value: '24.86 高于 24.19', pass: true },
+      { label: '现价 / 昨 MA5', value: '24.86 高于 20.43', pass: true },
+      { label: '现价 / 昨 MA10', value: '24.86 高于 17.11', pass: true },
+      { label: '现价 / 分时均价', value: '24.86 高于 24.51', pass: true },
+      { label: '较日内低点 ≥2%', value: '低点 24.08，反弹 +3.2%', pass: true },
+    ],
+  },
+  {
+    code: '002131', name: '利欧股份', price: 4.68, prev: 4.59, ma5: 4.19, ma10: 3.95,
+    avg: 4.62, low: 4.52, bounce: 3.5, pass: true, days: 1, note: '五项全过',
+    checks: [
+      { label: '现价 / 昨收', value: '4.68 高于 4.59', pass: true },
+      { label: '现价 / 昨 MA5', value: '4.68 高于 4.19', pass: true },
+      { label: '现价 / 昨 MA10', value: '4.68 高于 3.95', pass: true },
+      { label: '现价 / 分时均价', value: '4.68 高于 4.62', pass: true },
+      { label: '较日内低点 ≥2%', value: '低点 4.52，反弹 +3.5%', pass: true },
+    ],
+  },
+  {
+    code: '600839', name: '四川长虹', price: 8.55, prev: 8.60, ma5: 7.65, ma10: 6.76,
+    avg: 8.62, low: 8.32, bounce: 2.8, pass: false, days: 0, note: '低于分时均价',
+    checks: [
+      { label: '现价 / 昨收', value: '8.55 低于 8.60', pass: false },
+      { label: '现价 / 昨 MA5', value: '8.55 高于 7.65', pass: true },
+      { label: '现价 / 昨 MA10', value: '8.55 高于 6.76', pass: true },
+      { label: '现价 / 分时均价', value: '8.55 低于 8.62', pass: false },
+      { label: '较日内低点 ≥2%', value: '低点 8.32，反弹 +2.8%', pass: true },
+    ],
+  },
+  {
+    code: '002261', name: '拓维信息', price: 32.10, prev: 32.36, ma5: 29.44, ma10: 25.02,
+    avg: 32.45, low: 31.88, bounce: 0.7, pass: false, days: 0, note: '低于分时均价',
+    checks: [
+      { label: '现价 / 昨收', value: '32.10 低于 32.36', pass: false },
+      { label: '现价 / 昨 MA5', value: '32.10 高于 29.44', pass: true },
+      { label: '现价 / 昨 MA10', value: '32.10 高于 25.02', pass: true },
+      { label: '现价 / 分时均价', value: '32.10 低于 32.45', pass: false },
+      { label: '较日内低点 ≥2%', value: '低点 31.88，反弹 +0.7%', pass: false },
+    ],
+  },
+];
+
+const CALC_DEFAULT = {
+  origCost: '16.38', origShares: '2200', addPrice: '14.90', addShares: '1000',
+  fee1: '5.00', fee2: '0.20', fee3: '1.00',
+};
+
+/* --------------------------------------------------------------------------
+   Atoms
+   -------------------------------------------------------------------------- */
+function GridMark({ size = 20, dot = true }) {
+  const c = size / 2;
+  return (
+    <svg width={size} height={size * 1.18} viewBox="0 0 20 24" aria-hidden="true">
+      <g stroke={T.ivory} strokeWidth="1" opacity="0.78" fill="none">
+        <rect x="1" y="1" width="7" height="5.6" />
+        <rect x="12" y="1" width="7" height="5.6" />
+        <rect x="1" y="9.2" width="7" height="5.6" />
+        <rect x="12" y="9.2" width="7" height="5.6" />
+        <rect x="1" y="17.4" width="7" height="5.6" />
+        <rect x="12" y="17.4" width="7" height="5.6" />
+      </g>
+      {dot && <circle cx="18.2" cy="20.2" r="1.7" fill={T.amber} />}
+    </svg>
+  );
+}
+
+function MenuGlyph() {
+  return (
+    <svg width="17" height="13" viewBox="0 0 17 13" aria-hidden="true">
+      <g fill={T.ivory} opacity="0.9">
+        <rect x="0" y="0" width="17" height="1.2" />
+        <rect x="0" y="5.9" width="17" height="1.2" />
+        <rect x="0" y="11.8" width="11" height="1.2" />
+      </g>
+    </svg>
+  );
+}
+
+function RefreshGlyph({ spinning = false }) {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" className={spinning ? 'tick-spin' : ''} aria-hidden="true">
+      <path d="M3.3 6.1a5.1 5.1 0 0 1 8.9-1.7" stroke={T.ivory} strokeWidth="1.2" strokeLinecap="round" opacity="0.85" />
+      <path d="M12.7 9.9a5.1 5.1 0 0 1-8.9 1.7" stroke={T.ivory} strokeWidth="1.2" strokeLinecap="round" opacity="0.5" />
+      <path d="M12.5 1.7v3.2h-3.2" stroke={T.ivory} strokeWidth="1.2" strokeLinecap="round" opacity="0.85" />
+      <path d="M3.5 14.3v-3.2h3.2" stroke={T.ivory} strokeWidth="1.2" strokeLinecap="round" opacity="0.5" />
+    </svg>
+  );
+}
+
+function Hairline({ style }) {
+  return <div style={{ height: 1, background: T.lineSoft, ...style }} />;
+}
+
+function PhoneHeader({ title, meta, onMenu, onRefresh, refreshing, right }) {
+  return (
+    <div style={{ height: 36, display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+      <button data-el="menu" onClick={onMenu} aria-label="打开菜单" style={{ width: 26, height: 30, display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+        <MenuGlyph />
+      </button>
+      <div style={{ fontSize: 17, fontWeight: 600, letterSpacing: '-0.01em', lineHeight: '20px', whiteSpace: 'nowrap' }}>{title}</div>
+      <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+        {meta && <div className="tick-num" style={{ fontSize: 12, color: T.muted, whiteSpace: 'nowrap' }}>{meta}</div>}
+        {right}
+        {onRefresh && (
+          <button data-el="refresh" onClick={onRefresh} aria-label="刷新行情" style={{ width: 26, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
+            <RefreshGlyph spinning={refreshing} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PrimaryBtn({ children, onClick, style, el, disabled }) {
+  return (
+    <button
+      data-el={el}
+      onClick={onClick}
+      disabled={disabled}
+      style={{
+        height: 42, borderRadius: 2, background: disabled ? 'rgba(236,233,224,0.14)' : T.ivory,
+        color: disabled ? T.muted : T.bg, fontSize: 14, fontWeight: 600, letterSpacing: '0.01em',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%',
+        cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.7 : 1, ...style,
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function GhostBtn({ children, onClick, style, el }) {
+  return (
+    <button
+      data-el={el}
+      onClick={onClick}
+      style={{
+        height: 42, borderRadius: 2, border: `1px solid ${T.line}`, background: 'rgba(236,233,224,0.02)',
+        color: T.ivory, fontSize: 14, fontWeight: 500, display: 'flex', alignItems: 'center',
+        justifyContent: 'center', width: '100%', ...style,
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function MicroLabel({ children, style }) {
+  return (
+    <div style={{ fontSize: 12, lineHeight: '15px', color: T.muted, letterSpacing: '0.02em', ...style }}>
+      {children}
+    </div>
+  );
+}
+
+function PhoneToast({ text }) {
+  return (
+    <div
+      data-el="toast"
+      style={{ position: 'absolute', left: 18, right: 18, bottom: 18, zIndex: 75, display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}
+    >
+      {text ? (
+        <div
+          className="tick-toast"
+          style={{
+            background: T.ivory, color: T.bg, padding: '9px 14px', borderRadius: 2,
+            fontSize: 13, lineHeight: '18px', maxWidth: 326, textAlign: 'center',
+            boxShadow: '0 10px 26px rgba(0,0,0,0.38)', letterSpacing: '0.01em',
+          }}
+        >
+          {text}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   Drawer
+   -------------------------------------------------------------------------- */
+const DRAWER_ENTRIES = [
+  { id: 'grid', label: '网格策略', sub: '002402 / 基准 15.80' },
+  { id: 'scan', label: '换手率选股', sub: '扫描 6 只 / 观察 4 只' },
+  { id: 'calc', label: '补仓计算', sub: '新单位成本 15.92 元' },
+];
+
+function SignatureBlock({ compact = false }) {
+  return (
+    <div>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+        <span style={{ fontSize: 12, color: T.muted }}>
+          <span style={{ fontFamily: F.latin, letterSpacing: '0.02em' }}>iOS</span>
+          <span style={{ fontFamily: F.cn }}> 签名</span>
+        </span>
+        <span style={{ fontSize: 12, color: T.muted, fontFamily: F.mono }}>到期 12-13 02:18</span>
+      </div>
+      <div style={{ marginTop: 4, fontSize: 15, lineHeight: '20px', color: T.amber, fontFamily: F.mono, letterSpacing: '0.01em' }}>
+        剩余 8 天 6 小时
+      </div>
+      <div style={{ display: 'flex', gap: 3, marginTop: 8 }}>
+        {Array.from({ length: 8 }).map((_, i) => (
+          <div key={i} style={{ flex: 1, height: 2, background: T.amber, opacity: 0.92 }} />
+        ))}
+        <div style={{ flex: 0.28, height: 2, background: T.amber, opacity: 0.45 }} />
+      </div>
+      <div style={{ marginTop: 7, fontSize: 12, color: T.muted, lineHeight: '16px' }}>
+        临近到期用琥珀警示。20:18 · 自动深色
+      </div>
+    </div>
+  );
+}
+
+function Drawer({ open, onClose, page, watchCount, base, onNav }) {
+  const current = page === 'watch' ? 'scan' : page;
+  const entries = DRAWER_ENTRIES.map((entry) => {
+    if (entry.id === 'grid') return { ...entry, sub: base ? `002402 / 基准 ${fmt2(base)} 元` : '002402 / 未建基准' };
+    if (entry.id === 'scan') return { ...entry, sub: `扫描 6 只 / 观察 ${watchCount} 只` };
+    return entry;
+  });
+
+  return (
+    <div
+      data-el="drawer-root"
+      data-open={open ? 'true' : 'false'}
+      style={{ position: 'absolute', inset: 0, zIndex: 40, pointerEvents: open ? 'auto' : 'none' }}
+    >
+      <div
+        data-el="drawer-scrim"
+        onClick={onClose}
+        style={{
+          position: 'absolute', inset: 0, background: 'rgba(6,7,6,0.72)',
+          opacity: open ? 1 : 0, transition: 'opacity 200ms ease',
+        }}
+      />
+      <div
+        data-el="drawer"
+        style={{
+          position: 'absolute', top: 0, bottom: 0, left: 0, width: 306,
+          background: T.panel, borderRight: `1px solid ${T.line}`,
+          transform: `translateX(${open ? 0 : -104}%)`,
+          transition: 'transform 240ms cubic-bezier(.32,.72,0,1)',
+          display: 'flex', flexDirection: 'column',
+        }}
+      >
+        <div style={{ padding: '18px 20px 16px', display: 'flex', alignItems: 'center', gap: 11 }}>
+          <GridMark size={18} />
+          <div>
+            <div className="tick-latin" style={{ fontSize: 12, fontWeight: 600, letterSpacing: '0.09em', color: T.ivory, lineHeight: '15px' }}>
+              Grid Strategy
+            </div>
+            <div style={{ fontSize: 12, color: T.muted, lineHeight: '15px', marginTop: 2 }}>本地账本 / 不交易</div>
+          </div>
+        </div>
+        <Hairline style={{ background: T.line }} />
+
+        <div>
+          {entries.map((entry) => {
+            const active = entry.id === current;
+            return (
+              <button
+                key={entry.id}
+                data-el={`nav-${entry.id}`}
+                onClick={() => onNav(entry.id)}
+                style={{
+                  position: 'relative', width: '100%', textAlign: 'left',
+                  padding: '16px 20px 15px', minHeight: 66,
+                  borderBottom: `1px solid ${T.lineSoft}`,
+                  background: active ? 'rgba(236,233,224,0.045)' : 'transparent',
+                }}
+              >
+                {active && <div style={{ position: 'absolute', left: 0, top: 14, bottom: 14, width: 2, background: T.ivory }} />}
+                <div style={{ fontSize: 16, lineHeight: '21px', color: active ? T.ivory : '#C7C4BA', fontWeight: active ? 600 : 500 }}>
+                  {entry.label}
+                </div>
+                <div className="tick-num" style={{ fontSize: 12, lineHeight: '17px', color: T.muted, marginTop: 2 }}>
+                  {entry.sub}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ flex: 1 }} />
+
+        <div style={{ padding: '16px 20px 20px', borderTop: `1px solid ${T.lineSoft}` }}>
+          <div style={{ fontSize: 12, lineHeight: '17px', color: T.muted, letterSpacing: '0.01em' }}>
+            本地数据 · 无账户 · 不交易
+          </div>
+          <div style={{ marginTop: 14 }}>
+            <SignatureBlock />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   Vertical ruler — the hero object. The six levels are laid out by percent
+   step, not as six cards. Current price is a solid bar with a triangular notch.
+   -------------------------------------------------------------------------- */
+const RULER_H = 486;
+const RULER_TOP = 24;
+const RULER_BOTTOM = 456;
+const RULER_AXIS = 138;
+
+function yOnRuler(p) {
+  return RULER_TOP + ((6 - p) / 12) * (RULER_BOTTOM - RULER_TOP);
+}
+
+function PriceRuler({ base, price, ma20, uid }) {
+  const levels = GRID_PCTS.map((p) => {
+    const levelPrice = priceOf(base, p);
+    const side = p > 0 ? 'sell' : p < 0 ? 'buy' : 'base';
+    const triggered = p < 0 && price < levelPrice;
+    const stateLabel = side === 'base' ? '基准' : triggered ? '已触发' : side === 'sell' ? '卖出' : '未触发';
+    return { pct: p, price: levelPrice, side, triggered, stateLabel };
+  });
+  const yPrice = yOnRuler(((price / base) - 1) * 100);
+  const yMa = yOnRuler(((ma20 / base) - 1) * 100);
+  const mask = `tickp-${uid}`;
+
+  const minorTicks = [];
+  for (let p = -5.5; p <= 5.5; p += 0.5) {
+    if (GRID_PCTS.indexOf(p) !== -1) continue;
+    minorTicks.push(p);
+  }
+
+  return (
+    <div data-el="ruler" style={{ position: 'relative', width: 217, height: RULER_H, flexShrink: 0 }}>
+      <div style={{ position: 'absolute', left: 0, right: 0, top: yOnRuler(6), height: yOnRuler(2) - yOnRuler(6), background: 'rgba(181,83,60,0.065)' }} />
+      <div style={{ position: 'absolute', left: 0, right: 0, top: yOnRuler(-2), height: yOnRuler(-6) - yOnRuler(-2), background: 'rgba(95,130,104,0.095)' }} />
+
+      {minorTicks.map((p) => (
+        <div key={`m${p}`} style={{ position: 'absolute', top: yOnRuler(p), left: 116, width: 22, height: 1, background: 'rgba(236,233,224,0.22)' }} />
+      ))}
+
+      <div style={{ position: 'absolute', left: RULER_AXIS, top: RULER_TOP, width: 1, height: RULER_BOTTOM - RULER_TOP, background: 'rgba(236,233,224,0.32)' }} />
+
+      {levels.map((level) => {
+        const y = yOnRuler(level.pct);
+        const tickColor = level.side === 'base'
+          ? T.ivory
+          : level.side === 'sell'
+            ? 'rgba(181,83,60,0.95)'
+            : level.triggered ? T.buyInk : 'rgba(95,130,104,0.5)';
+        const hideState = Math.abs(y - yPrice) < 15;
+        return (
+          <React.Fragment key={`l${level.pct}`}>
+            <div
+              style={{
+                position: 'absolute', left: 100, top: y - (level.side === 'base' ? 1 : 0.5),
+                width: RULER_AXIS - 100, height: level.side === 'base' ? 2 : 1,
+                background: tickColor, opacity: level.side === 'base' ? 0.9 : 0.8,
+              }}
+            />
+            {!hideState && (
+              <div
+                className="tick-num"
+                style={{
+                  position: 'absolute', right: 217 - 92, top: y, transform: 'translateY(-50%)',
+                  fontSize: 12, lineHeight: '14px', color: level.triggered || level.side === 'base' ? T.ivory : T.muted,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {level.stateLabel}
+              </div>
+            )}
+            <div
+              className="tick-num"
+              style={{
+                position: 'absolute', left: RULER_AXIS + 10, top: y, transform: 'translateY(-50%)',
+                fontSize: 14.5, lineHeight: '16px', color: level.side === 'base' ? T.ivory : level.triggered ? T.ivory : '#C9C6BC',
+                fontWeight: level.side === 'base' ? 600 : 500, whiteSpace: 'nowrap',
+              }}
+            >
+              {fmt2(level.price)}
+            </div>
+            <div
+              className="tick-num"
+              style={{
+                position: 'absolute', right: 0, top: y, transform: 'translateY(-50%)',
+                fontSize: 12, lineHeight: '14px', color: T.muted, whiteSpace: 'nowrap',
+              }}
+            >
+              {pctAxis(level.pct)}
+            </div>
+            {level.triggered && (
+              <div style={{ position: 'absolute', left: 92, top: y - 2, width: 4, height: 4, background: T.buy }} />
+            )}
+          </React.Fragment>
+        );
+      })}
+
+      {/* MA20 reference line, dashed, with a small label below it */}
+      <div
+        style={{
+          position: 'absolute', left: 0, right: 0, top: yMa, height: 1,
+          backgroundImage: 'repeating-linear-gradient(to right, rgba(236,233,224,0.52) 0 5px, rgba(236,233,224,0) 5px 10px)',
+        }}
+      />
+      <div
+        className="tick-num"
+        style={{ position: 'absolute', left: RULER_AXIS + 10, top: yMa + 4, fontSize: 12, lineHeight: '14px', color: T.muted, whiteSpace: 'nowrap' }}
+      >
+        MA20 {fmt2(ma20)}
+      </div>
+
+      {/* Current price: solid bar with a triangular notch cut at the axis */}
+      <div style={{ position: 'absolute', left: 0, right: 0, top: yPrice - 13, height: 26 }}>
+        <svg width="217" height="26" viewBox="0 0 217 26" style={{ position: 'absolute', left: 0, top: 0 }}>
+          <defs>
+            <mask id={mask}>
+              <rect x="0" y="0" width="217" height="26" fill="#fff" />
+              <polygon points={`${RULER_AXIS - 34},6.5 ${RULER_AXIS - 12},6.5 ${RULER_AXIS - 23},16.5`} fill="#000" />
+            </mask>
+          </defs>
+          <rect x="24" y="7.5" width={RULER_AXIS - 24} height="11" fill={T.ivory} mask={`url(#${mask})`} />
+          <line x1={RULER_AXIS} y1="1.5" x2={RULER_AXIS} y2="24.5" stroke={T.amber} strokeWidth="2" />
+        </svg>
+        <div data-el="current-readout" style={{ position: 'absolute', left: 24, top: -13, display: 'flex', alignItems: 'baseline', gap: 5, whiteSpace: 'nowrap', lineHeight: '18px' }}>
+          <span style={{ fontSize: 12, color: T.muted }}>现价</span>
+          <span className="tick-num" style={{ fontSize: 16, lineHeight: '18px', color: T.amber, fontWeight: 500 }}>{fmt2(price)}</span>
+          <span style={{ fontSize: 12, color: T.muted }}>元</span>
+        </div>
+      </div>
+
+      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+        <span className="tick-num" style={{ fontSize: 12, color: T.muted }}>价格 元</span>
+        <span className="tick-num" style={{ fontSize: 12, color: T.muted }}>每档 500 股</span>
+      </div>
+    </div>
+  );
+}
+
+function EmptyRuler({ onUpdate, name }) {
+  const minorTicks = [];
+  for (let p = -5.5; p <= 5.5; p += 0.5) minorTicks.push(p);
+  return (
+    <div data-el="ruler-empty" style={{ position: 'relative', width: 217, height: RULER_H, flexShrink: 0 }}>
+      {minorTicks.map((p) => (
+        <div key={`e${p}`} style={{ position: 'absolute', top: yOnRuler(p), left: 116, width: 22, height: 1, background: 'rgba(236,233,224,0.15)' }} />
+      ))}
+      <div style={{ position: 'absolute', left: RULER_AXIS, top: RULER_TOP, width: 1, height: RULER_BOTTOM - RULER_TOP, background: 'rgba(236,233,224,0.22)' }} />
+      <div style={{ position: 'absolute', left: 0, right: 0, top: 90, paddingRight: 4 }}>
+        <div style={{ fontSize: 15, fontWeight: 600, color: T.ivory, lineHeight: '22px' }}>尚未建立网格基准</div>
+        <div style={{ marginTop: 8, fontSize: 12, lineHeight: '19px', color: T.muted, maxWidth: 188 }}>
+          {name} 只有行情读数。更新策略后，会以最新价上下 2% / 4% / 6% 生成六档，不伪造网格。
+        </div>
+      </div>
+      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, display: 'flex', justifyContent: 'space-between' }}>
+        <span style={{ fontSize: 12, color: T.muted }}>价格 元</span>
+        <span className="tick-num" style={{ fontSize: 12, color: T.muted }}>刻度待建立</span>
+      </div>
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   Grid strategy screen
+   -------------------------------------------------------------------------- */
+function Sparkline({ values, ma20 }) {
+  const w = 132, h = 30;
+  if (!values || values.length < 2) return null;
+  const min = Math.min(...values), max = Math.max(...values);
+  const span = max - min || 1;
+  const pt = (v, i) => [
+    (i / (values.length - 1)) * (w - 2) + 1,
+    h - 3 - ((v - min) / span) * (h - 7),
+  ];
+  const points = values.map(pt);
+  const last = points[points.length - 1];
+  const maY = h - 3 - ((ma20 - min) / span) * (h - 7);
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" style={{ display: 'block' }}>
+      <line x1="0" x2={w} y1={maY} y2={maY} stroke="rgba(236,233,224,0.26)" strokeWidth="1" strokeDasharray="3 3" />
+      <polyline points={points.map((p) => p.join(',')).join(' ')} fill="none" stroke="rgba(236,233,224,0.62)" strokeWidth="1" />
+      <circle cx={last[0]} cy={last[1]} r="2" fill={T.amber} />
+    </svg>
+  );
+}
+
+function TickerTabs({ ticker, onTicker }) {
+  return (
+    <div style={{ height: 32, display: 'flex', alignItems: 'stretch', gap: 14, borderBottom: `1px solid ${T.line}`, flexShrink: 0 }}>
+      {TICKER_ORDER.map((code) => {
+        const active = ticker === code;
+        const q = QUOTES[code];
+        return (
+          <button
+            key={code}
+            data-el={`ticker-${code}`}
+            onClick={() => onTicker(code)}
+            style={{ position: 'relative', display: 'flex', alignItems: 'baseline', gap: 4, padding: '0 0 8px', whiteSpace: 'nowrap' }}
+          >
+            <span style={{ fontSize: 12, lineHeight: '16px', color: active ? T.ivory : T.muted }}>{q.name}</span>
+            <span className="tick-num" style={{ fontSize: 12, lineHeight: '16px', color: active ? '#BEBAB0' : T.muted }}>{q.code}</span>
+            {active && <span style={{ position: 'absolute', left: 0, right: 0, bottom: -1, height: 2, background: T.ivory }} />}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function ReadoutBlock({ label, children, style }) {
+  return (
+    <div style={style}>
+      <div style={{ fontSize: 12, lineHeight: '15px', color: T.muted, letterSpacing: '0.02em' }}>{label}</div>
+      {children}
+    </div>
+  );
+}
+
+function GridQuoteColumn({ quote, holding, ticker, refreshedAt }) {
+  const isHero = ticker === '002402';
+  const hasExtra = quote.open != null;
+  return (
+    <div style={{ width: 132, height: RULER_H, flexShrink: 0, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+      <ReadoutBlock label="现价">
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, marginTop: 2 }}>
+          <span className="tick-num" style={{ fontSize: 36, lineHeight: '40px', fontWeight: 500, letterSpacing: '-0.03em', color: T.ivory }}>{fmt2(quote.price)}</span>
+          <span style={{ fontSize: 12, color: T.muted }}>元</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: 1, whiteSpace: 'nowrap' }}>
+          <span className="tick-num" style={{ fontSize: 14, lineHeight: '18px', color: quote.change < 0 ? T.buyInk : T.sellInk }}>{signedPct(quote.change)}</span>
+          {isHero && <span className="tick-num" style={{ fontSize: 12, color: T.muted }}>昨收 {fmt2(quote.prev)}</span>}
+        </div>
+      </ReadoutBlock>
+
+      <Hairline style={{ margin: '13px 0 12px' }} />
+
+      <ReadoutBlock label="MA20">
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, marginTop: 2 }}>
+          <span className="tick-num" style={{ fontSize: 21, lineHeight: '25px', fontWeight: 500, color: T.ivory }}>{fmt2(quote.ma20)}</span>
+          <span style={{ fontSize: 12, color: T.muted }}>元</span>
+        </div>
+        <div className="tick-num" style={{ fontSize: 12, lineHeight: '16px', marginTop: 1, color: T.muted }}>
+          {quote.maDev != null ? `偏离 ${signed(quote.maDev, 1)}%` : '均线读数'}
+        </div>
+      </ReadoutBlock>
+
+      <Hairline style={{ margin: '13px 0 12px' }} />
+
+      {isHero && holding ? (
+        <div>
+          <ReadoutBlock label="持仓 / 可卖">
+            <div className="tick-num" style={{ fontSize: 15, lineHeight: '20px', marginTop: 2, color: T.ivory, whiteSpace: 'nowrap' }}>
+              {fmt0(holding.shares)} <span style={{ color: T.muted }}>/</span> {fmt0(holding.sellable)} <span style={{ fontSize: 12, color: T.muted }}>股</span>
+            </div>
+          </ReadoutBlock>
+          <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 4 }}>
+              <span style={{ fontSize: 12, color: T.muted }}>成本</span>
+              <span className="tick-num" style={{ fontSize: 12.5, color: '#C9C6BC', whiteSpace: 'nowrap' }}>{fmt2(holding.cost)} 元</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 4 }}>
+              <span style={{ fontSize: 12, color: T.muted }}>浮亏</span>
+              <span className="tick-num" style={{ fontSize: 12.5, color: T.buyInk, whiteSpace: 'nowrap' }}>{signed(holding.unrealized, 2)} 元</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 4 }}>
+              <span style={{ fontSize: 12, color: T.muted }}>已实现</span>
+              <span className="tick-num" style={{ fontSize: 12.5, color: T.sellInk, whiteSpace: 'nowrap' }}>{signed(holding.realized, 2)} 元</span>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <ReadoutBlock label="本地持仓">
+            <div style={{ fontSize: 12, lineHeight: '17px', marginTop: 3, color: T.muted }}>无本地持仓记录</div>
+          </ReadoutBlock>
+          {hasExtra && (
+            <div className="tick-num" style={{ marginTop: 9, fontSize: 12, lineHeight: '17px', color: T.muted }}>
+              开 {fmt2(quote.open)} / 高 {fmt2(quote.high)}<br />
+              低 {fmt2(quote.low)}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div style={{ marginTop: 'auto', paddingTop: 12 }}>
+        {isHero && quote.closes ? (
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 4 }}>
+              <span style={{ fontSize: 12, color: T.muted }}>20 日收盘</span>
+              <span className="tick-num" style={{ fontSize: 12, color: T.buyInk }}>{signedPct(quote.day20)}</span>
+            </div>
+            <div style={{ marginTop: 5 }}>
+              <Sparkline values={quote.closes} ma20={quote.ma20} />
+            </div>
+            <div className="tick-num" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: T.muted, marginTop: 2 }}>
+              <span>高 {fmt2(quote.high20)}</span><span>低 {fmt2(quote.low20)}</span>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 12, color: T.muted }}>20 日涨幅</span>
+              <span className="tick-num" style={{ fontSize: 12, color: quote.day20 < 0 ? T.buyInk : T.sellInk }}>{signedPct(quote.day20)}</span>
+            </div>
+            {isHero && (
+              <div className="tick-num" style={{ fontSize: 12, color: T.muted, marginTop: 4 }}>
+                高 {fmt2(quote.high20)} / 低 {fmt2(quote.low20)}
+              </div>
+            )}
+          </div>
+        )}
+        <div className="tick-num" style={{ fontSize: 12, color: T.muted, marginTop: 10 }}>刷新 {refreshedAt}</div>
+      </div>
+    </div>
+  );
+}
+
+function GridScreen({
+  ticker, base, refreshedAt, onTicker, onMenu, onRefresh, onRecords, onUpdate,
+}) {
+  const quote = QUOTES[ticker];
+  const holding = ticker === '002402' ? HOLDING : null;
+  const levels = base ? GRID_PCTS.map((p) => priceOf(base, p)) : null;
+  const triggered = base ? GRID_PCTS.filter((p) => p < 0 && quote.price < priceOf(base, p)) : [];
+  const triggeredCount = triggered.length;
+  const triggeredShares = triggeredCount * SHARES_PER_STEP;
+  const triggeredAmount = triggeredShares * quote.price;
+  const belowMa = quote.price < quote.ma20;
+
+  return (
+    <div style={{ height: 764, display: 'flex', flexDirection: 'column', padding: '6px 16px 12px', background: T.bg }}>
+      <PhoneHeader
+        title="网格策略"
+        meta="12-04 15:00"
+        onMenu={onMenu}
+        onRefresh={onRefresh}
+        right={null}
+      />
+      <TickerTabs ticker={ticker} onTicker={onTicker} />
+
+      <div style={{ display: 'flex', gap: 12, height: RULER_H, marginTop: 8, flexShrink: 0 }}>
+        <GridQuoteColumn quote={quote} holding={holding} ticker={ticker} refreshedAt={refreshedAt} />
+        {base
+          ? <PriceRuler base={base} price={quote.price} ma20={quote.ma20} uid={ticker} />
+          : <EmptyRuler name={`${quote.name} ${quote.code}`} onUpdate={onUpdate} />}
+      </div>
+
+      <div style={{ marginTop: 'auto', flexShrink: 0 }}>
+        <Hairline style={{ background: T.line }} />
+        {base ? (
+          <div style={{ paddingTop: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ width: 5, height: 5, background: triggeredCount ? T.buy : T.muted, flexShrink: 0 }} />
+              <div style={{ fontSize: 15, fontWeight: 600, color: T.ivory, letterSpacing: '-0.01em', whiteSpace: 'nowrap' }}>
+                {triggeredCount ? `${triggeredCount} 档买入已触发` : '0 档触发'}
+              </div>
+              <div className="tick-num" style={{ marginLeft: 'auto', fontSize: 12.5, color: triggeredCount ? T.ivory : T.muted, whiteSpace: 'nowrap' }}>
+                {triggeredCount ? `${fmt0(triggeredShares)} 股 / ¥${fmt0(triggeredAmount)}` : `现价位于基准 ${fmt2(base)} 元`}
+              </div>
+            </div>
+            <div style={{ marginTop: 6, fontSize: 14, lineHeight: '20px', color: T.muted }}>
+              现价 {fmt2(quote.price)} 元{belowMa ? `低于 MA20 ${fmt2(quote.ma20)} 元，` : `高于 MA20 ${fmt2(quote.ma20)} 元，`}
+              <span style={{ color: belowMa ? T.ivory : T.sellInk, fontWeight: 600 }}>{belowMa ? '暂缓加仓' : '建议加仓'}</span>
+              。
+            </div>
+            <div style={{ marginTop: 3, fontSize: 12, lineHeight: '17px', color: T.muted }}>
+              网格触发不等于加仓许可；{ticker === '002402' ? '卖出按可卖 2,200 股分档累计。' : '卖出档位只提示，不提交委托。'}
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
+              <PrimaryBtn el="update-strategy" onClick={onUpdate} style={{ flex: 1, width: 'auto' }}>更新策略</PrimaryBtn>
+              {ticker === '002402' && (
+                <GhostBtn el="records-open" onClick={onRecords} style={{ flex: 1, width: 'auto' }}>记录与快照</GhostBtn>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div style={{ paddingTop: 10 }}>
+            <div style={{ fontSize: 15, fontWeight: 600, color: T.ivory }}>只有行情，还没有网格</div>
+            <div style={{ marginTop: 4, fontSize: 14, lineHeight: '20px', color: T.muted, maxWidth: 330 }}>
+              先更新策略，才会出现六档与触发读数。现价 {fmt2(quote.price)} 元。
+            </div>
+            <div style={{ marginTop: 9 }}>
+              <PrimaryBtn el="update-strategy" onClick={onUpdate}>更新策略</PrimaryBtn>
+            </div>
+          </div>
+        )}
+        <div style={{ marginTop: 7, fontSize: 12, lineHeight: '16px', color: T.muted, textAlign: 'center' }}>
+          规则提示，不构成投资建议。
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   Record / snapshot sheet
+   -------------------------------------------------------------------------- */
+const RECORD_TABS = [
+  { id: 'trades', label: '成交', count: 3 },
+  { id: 'snapshots', label: '快照', count: 3 },
+  { id: 'logs', label: '日志', count: 3 },
+];
+
+function RecordsSheet({ tab, setTab, onClose, onLoadSnapshot }) {
+  return (
+    <div>
+      <div style={{ display: 'flex', gap: 26, borderBottom: `1px solid ${T.line}`, marginBottom: 2 }}>
+        {RECORD_TABS.map((t) => {
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              data-el={`tab-${t.id}`}
+              onClick={() => setTab(t.id)}
+              style={{ position: 'relative', padding: '9px 0 10px', display: 'flex', alignItems: 'baseline', gap: 5 }}
+            >
+              <span style={{ fontSize: 13, color: active ? T.ivory : T.muted }}>{t.label}</span>
+              <span className="tick-num" style={{ fontSize: 12, color: T.muted }}>{t.count}</span>
+              {active && <span style={{ position: 'absolute', left: 0, right: 0, bottom: -1, height: 2, background: T.ivory }} />}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === 'trades' && (
+        <div>
+          {RECORDS.map((r) => (
+            <div key={r.id} style={{ padding: '11px 0 10px', borderBottom: `1px solid ${T.lineSoft}` }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                <span className="tick-num" style={{ fontSize: 12, color: T.muted, width: 76, flexShrink: 0 }}>{r.date} {r.time}</span>
+                <span style={{ fontSize: 13, color: r.side === '买入' ? T.buyInk : T.sellInk, width: 32, flexShrink: 0 }}>{r.side}</span>
+                <span className="tick-num" style={{ fontSize: 13, color: '#CFCCC2', whiteSpace: 'nowrap' }}>{fmt0(r.shares)} 股</span>
+                <span className="tick-num" style={{ marginLeft: 'auto', fontSize: 13, color: T.ivory, whiteSpace: 'nowrap' }}>@ {fmt2(r.price)} 元</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'baseline', gap: 8, marginTop: 3 }}>
+                {r.realized != null && (
+                  <span className="tick-num" style={{ fontSize: 12, color: T.sellInk }}>已实现 {signed(r.realized, 2)} 元</span>
+                )}
+                <span className="tick-num" style={{ fontSize: 12, color: T.muted }}>¥{fmt2(r.amount)}</span>
+              </div>
+            </div>
+          ))}
+          <div style={{ marginTop: 10, fontSize: 12, lineHeight: '18px', color: T.muted }}>
+            成交价与股数只做记录，不提交委托。最多保留 100 条。
+          </div>
+        </div>
+      )}
+
+      {tab === 'snapshots' && (
+        <div>
+          {SNAPSHOTS.map((s) => (
+            <div key={s.id} style={{ padding: '11px 0 10px', borderBottom: `1px solid ${T.lineSoft}` }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="tick-num" style={{ fontSize: 12, color: T.muted }}>{s.date} {s.time}</span>
+                <button
+                  data-el={`snapshot-load-${s.id}`}
+                  onClick={() => onLoadSnapshot(s)}
+                  style={{ marginLeft: 'auto', fontSize: 12, color: T.ivory, borderBottom: `1px solid ${T.line}`, paddingBottom: 1 }}
+                >
+                  载入
+                </button>
+              </div>
+              <div className="tick-num" style={{ marginTop: 4, fontSize: 12, color: '#BEBAB0', lineHeight: '17px' }}>
+                {fmt2(s.price)} 现价 / {fmt2(s.ma20)} MA20 / {fmt2(s.base)} 基准
+              </div>
+              <div className="tick-num" style={{ marginTop: 1, fontSize: 12, color: T.muted, lineHeight: '17px' }}>
+                {fmt0(s.shares)} 股持仓 / {fmt2(s.cost)} 元成本
+              </div>
+            </div>
+          ))}
+          <div style={{ marginTop: 10, fontSize: 12, lineHeight: '18px', color: T.muted }}>
+            载入会覆盖当前对应数据；最近 30 条快照。
+          </div>
+        </div>
+      )}
+
+      {tab === 'logs' && (
+        <div>
+          {LOGS.map((l) => (
+            <div key={l.id} style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: '12px 0', borderBottom: `1px solid ${T.lineSoft}` }}>
+              <span className="tick-num" style={{ fontSize: 12, color: T.muted, width: 76, flexShrink: 0 }}>{l.date} {l.time}</span>
+              <span style={{ fontSize: 13, color: '#CFCCC2' }}>{l.text}</span>
+            </div>
+          ))}
+          <div style={{ marginTop: 10, fontSize: 12, lineHeight: '18px', color: T.muted }}>
+            策略日志最多 100 条，只保存在本机。
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SheetFrame({ title, subtitle, onClose, height, el, children }) {
+  return (
+    <React.Fragment>
+      <div data-el="sheet-scrim" onClick={onClose} style={{ position: 'absolute', inset: 0, background: 'rgba(6,7,6,0.68)', zIndex: 50 }} />
+      <div
+        data-el={el || 'sheet'}
+        className="tick-sheet"
+        style={{
+          position: 'absolute', left: 0, right: 0, bottom: 0, height, maxHeight: 700,
+          background: T.panel, borderTop: `1px solid ${T.line}`, zIndex: 51,
+          display: 'flex', flexDirection: 'column',
+        }}
+      >
+        <div style={{ padding: '16px 18px 10px', display: 'flex', alignItems: 'flex-start', gap: 10, flexShrink: 0 }}>
+          <div>
+            <div style={{ fontSize: 16, lineHeight: '22px', fontWeight: 600, color: T.ivory }}>{title}</div>
+            {subtitle && <div style={{ fontSize: 12, lineHeight: '17px', color: T.muted, marginTop: 2 }}>{subtitle}</div>}
+          </div>
+          <button data-el="sheet-close" onClick={onClose} style={{ marginLeft: 'auto', fontSize: 12, color: T.muted, paddingTop: 3 }}>
+            关闭
+          </button>
+        </div>
+        <div className="tick-scroll" style={{ flex: 1, minHeight: 0, padding: '0 18px 16px' }}>
+          {children}
+        </div>
+      </div>
+    </React.Fragment>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   Update strategy / generic confirm dialogs
+   -------------------------------------------------------------------------- */
+function UpdateDialog({ ticker, quote, currentBase, onConfirm, onCancel }) {
+  const newBase = quote.price;
+  const sell = [6, 4, 2].map((p) => ({ p, price: priceOf(newBase, p) }));
+  const buy = [-2, -4, -6].map((p) => ({ p, price: priceOf(newBase, p) }));
+  return (
+    <React.Fragment>
+      <div onClick={onCancel} style={{ position: 'absolute', inset: 0, background: 'rgba(6,7,6,0.72)', zIndex: 60 }} />
+      <div
+        data-el="update-dialog"
+        className="tick-fade"
+        style={{
+          position: 'absolute', left: 26, right: 26, top: '50%', transform: 'translateY(-50%)',
+          background: T.panel, border: `1px solid ${T.line}`, zIndex: 61, padding: '18px 18px 16px',
+        }}
+      >
+        <div style={{ fontSize: 16, fontWeight: 600, color: T.ivory }}>更新策略</div>
+        <div style={{ marginTop: 6, fontSize: 14, lineHeight: '21px', color: T.muted }}>
+          以现价 <span className="tick-num" style={{ color: T.ivory }}>{fmt2(newBase)} 元</span> 为新基准，重新生成六档。{currentBase ? '更新即移动基准。' : '这是该标的的第一把尺。'}
+        </div>
+
+        <div style={{ marginTop: 13, display: 'flex', gap: 22 }}>
+          <div style={{ flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ width: 4, height: 4, background: T.sell }} />
+              <span style={{ fontSize: 12, color: T.muted }}>卖出</span>
+            </div>
+            {sell.map((s) => (
+              <div key={s.p} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 8 }}>
+                <span className="tick-num" style={{ fontSize: 12, color: T.muted }}>+{s.p}%</span>
+                <span className="tick-num" style={{ fontSize: 14, color: T.ivory }}>{fmt2(s.price)}</span>
+              </div>
+            ))}
+          </div>
+          <div style={{ width: 1, background: T.lineSoft }} />
+          <div style={{ flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ width: 4, height: 4, background: T.buy }} />
+              <span style={{ fontSize: 12, color: T.muted }}>买入</span>
+            </div>
+            {buy.map((s) => (
+              <div key={s.p} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 8 }}>
+                <span className="tick-num" style={{ fontSize: 12, color: T.muted }}>{MINUS}{Math.abs(s.p)}%</span>
+                <span className="tick-num" style={{ fontSize: 14, color: T.ivory }}>{fmt2(s.price)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 13, paddingTop: 10, borderTop: `1px solid ${T.lineSoft}` }}>
+          <span style={{ fontSize: 12, color: T.muted }}>基准 0% · 每档 500 股</span>
+          <span className="tick-num" style={{ fontSize: 14, color: T.ivory }}>{fmt2(newBase)} 元</span>
+        </div>
+        <div style={{ marginTop: 8, fontSize: 12, lineHeight: '18px', color: T.muted }}>
+          卖出受可卖 2,200 股限制；再次更新才移动基准。
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+          <GhostBtn onClick={onCancel} style={{ height: 40 }}>取消</GhostBtn>
+          <PrimaryBtn el="confirm-update" onClick={onConfirm} style={{ height: 40 }}>确认更新</PrimaryBtn>
+        </div>
+      </div>
+    </React.Fragment>
+  );
+}
+
+function ConfirmDialog({ title, body, confirmLabel = '确认', onConfirm, onCancel }) {
+  return (
+    <React.Fragment>
+      <div onClick={onCancel} style={{ position: 'absolute', inset: 0, background: 'rgba(6,7,6,0.72)', zIndex: 60 }} />
+      <div
+        data-el="confirm"
+        className="tick-fade"
+        style={{
+          position: 'absolute', left: 30, right: 30, top: '50%', transform: 'translateY(-50%)',
+          background: T.panel, border: `1px solid ${T.line}`, zIndex: 61, padding: '18px 18px 16px',
+        }}
+      >
+        <div style={{ fontSize: 16, fontWeight: 600, color: T.ivory, lineHeight: '22px' }}>{title}</div>
+        <div style={{ marginTop: 8, fontSize: 14, lineHeight: '21px', color: T.muted }}>{body}</div>
+        <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+          <GhostBtn onClick={onCancel} style={{ height: 40 }}>取消</GhostBtn>
+          <PrimaryBtn el="confirm-yes" onClick={onConfirm} style={{ height: 40 }}>{confirmLabel}</PrimaryBtn>
+        </div>
+      </div>
+    </React.Fragment>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   Turnover scanner
+   -------------------------------------------------------------------------- */
+function ScanScreen({
+  params, scanAt, scanning, added, watchCount, onMenu, onOpen, onAdd, onBatch, onThresholds, onRescan,
+  onGotoWatch,
+}) {
+  const candidateCount = SCAN_ROWS.filter((r) => r.status === 'candidate').length;
+  return (
+    <div style={{ height: 764, display: 'flex', flexDirection: 'column', padding: '6px 16px 12px', background: T.bg }}>
+      <PhoneHeader title="换手率选股" meta={`12-04 ${scanAt}`} onMenu={onMenu} />
+
+      <div style={{ marginTop: 9, borderTop: `1px solid ${T.line}`, borderBottom: `1px solid ${T.line}`, display: 'flex' }}>
+        {[
+          { n: '5,428', l: '已扫描' },
+          { n: '337', l: '换手达标' },
+          { n: '24', l: '已核验' },
+          { n: '4', l: '通过' },
+        ].map((cell, i) => (
+          <div key={cell.l} style={{ flex: 1, padding: '10px 0 8px', paddingLeft: i === 0 ? 0 : 10, borderLeft: i === 0 ? 'none' : `1px solid ${T.lineSoft}` }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 3 }}>
+              <span className="tick-num" style={{ fontSize: 18, lineHeight: '22px', fontWeight: 500, color: T.ivory }}>{cell.n}</span>
+              <span style={{ fontSize: 12, color: T.muted }}>只</span>
+            </div>
+            <div style={{ fontSize: 12, lineHeight: '16px', color: T.muted, marginTop: 1 }}>{cell.l}</div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ marginTop: 8, fontSize: 12, lineHeight: '19px', color: T.muted }}>
+        <span style={{ color: '#BEBAB0' }}>门槛</span> 小盘 {params.small}%，中盘 {params.mid}%，大盘 {params.big}%<br />
+        量比 ≥ {params.vol.toFixed(1).replace('.0', '')}{X_TIMES}，核验上限 {params.cap} 只
+      </div>
+
+      {!scanning && (
+        <div style={{ marginTop: 13, display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          <span style={{ fontSize: 12, color: T.muted }}>结果 6，次日候选 {candidateCount}</span>
+          <button
+            data-el="batch-add"
+            onClick={onBatch}
+            style={{ marginLeft: 'auto', fontSize: 12, color: T.ivory, borderBottom: `1px solid ${T.line}`, paddingBottom: 1 }}
+          >
+            批量加入观察
+          </button>
+        </div>
+      )}
+
+      {scanning ? (
+        <div data-el="scan-progress" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+          <div style={{ fontSize: 15, fontWeight: 600, color: T.ivory }}>正在重新核验 24 只</div>
+          <div style={{ marginTop: 3, fontSize: 12, lineHeight: '18px', color: T.muted }}>
+            量比 / 收盘 / MA5 / 趋势 / 滞涨，五项逐只过。
+          </div>
+          <div style={{ marginTop: 12, height: 2, background: 'rgba(236,233,224,0.14)', overflow: 'hidden' }}>
+            <div className="tick-grow" key="scanbar" style={{ height: 2, width: '100%', background: T.ivory }} />
+          </div>
+          <div style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', fontSize: 12, color: T.muted }}>
+            <span className="tick-num">已扫描 5,428 只</span>
+            <span>约 1.2 秒</span>
+          </div>
+        </div>
+      ) : (
+        <div className="tick-scroll" style={{ flex: 1, minHeight: 0, marginTop: 2, paddingRight: 0 }}>
+          {SCAN_ROWS.map((row) => {
+            const isAdded = !!added[row.code];
+            return (
+              <div
+                key={row.code}
+                data-el="scan-row"
+                data-code={row.code}
+                onClick={() => onOpen(row)}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0', borderBottom: `1px solid ${T.lineSoft}`, cursor: 'pointer' }}
+              >
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+                    <span style={{ fontSize: 14, fontWeight: 600, color: T.ivory, whiteSpace: 'nowrap' }}>{row.name}</span>
+                    <span className="tick-num" style={{ fontSize: 12, color: T.muted }}>{row.code}</span>
+                    <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'baseline', gap: 5, whiteSpace: 'nowrap' }}>
+                      <span className="tick-num" style={{ fontSize: 14, color: T.ivory }}>{fmt2(row.price)}</span>
+                      <span style={{ fontSize: 12, color: T.muted }}>元</span>
+                      <span className="tick-num" style={{ fontSize: 12, color: row.change < 0 ? T.buyInk : T.sellInk }}>{signedPct(row.change)}</span>
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 2 }}>
+                    <span className="tick-num" style={{ fontSize: 12, color: T.muted, whiteSpace: 'nowrap' }}>
+                      换手 {row.turnover.toFixed(2)}% / 量比 {row.vr.toFixed(2)}{X_TIMES}
+                    </span>
+                    <span
+                      style={{ marginLeft: 'auto', fontSize: 12, color: row.status === 'candidate' ? T.ivory : T.muted, whiteSpace: 'nowrap' }}
+                    >
+                      {row.status === 'candidate' ? '次日候选' : `未通过 · ${row.note}`}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  data-el="scan-add"
+                  data-code={row.code}
+                  onClick={(e) => { e.stopPropagation(); onAdd(row); }}
+                  style={{
+                    width: 54, padding: '7px 0', flexShrink: 0, textAlign: 'right',
+                    borderBottom: `1px solid ${isAdded ? T.lineSoft : 'rgba(236,233,224,0.28)'}`,
+                    background: 'transparent',
+                    color: isAdded ? T.muted : T.ivory, fontSize: 12, whiteSpace: 'nowrap',
+                  }}
+                >
+                  {isAdded ? '已在观察' : '加入观察'}
+                </button>
+              </div>
+            );
+          })}
+          <div style={{ paddingTop: 10, fontSize: 12, lineHeight: '18px', color: T.muted }}>
+            量价五项在本地核验；次日候选不是买入信号。
+          </div>
+        </div>
+      )}
+
+      {scanning ? null : (
+        <div style={{ paddingTop: 9, display: 'flex', flexDirection: 'column', flexShrink: 0 }}>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <GhostBtn data-el="thresholds-open" el="thresholds-open" onClick={onThresholds}>调整门槛</GhostBtn>
+            <PrimaryBtn el="rescan" onClick={onRescan}>重新扫描</PrimaryBtn>
+          </div>
+          <button data-el="goto-watch" onClick={onGotoWatch} style={{ marginTop: 7, fontSize: 12, color: T.muted, textAlign: 'right' }}>
+            进入次日观察 · {watchCount} 只在册
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ScanDetailSheet({ row, added, onAdd, onClose }) {
+  const addedNow = !!added[row.code];
+  return (
+    <SheetFrame
+      title={`${row.name} ${row.code}`}
+      subtitle={`收盘 ${fmt2(row.price)} 元 · ${signedPct(row.change)} · 换手 ${row.turnover.toFixed(2)}% · 量比 ${row.vr.toFixed(2)}${X_TIMES}`}
+      onClose={onClose}
+      height={560}
+      el="scan-detail"
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 7, paddingTop: 2 }}>
+        <div style={{ width: 5, height: 5, background: row.status === 'candidate' ? T.ivory : T.muted }} />
+        <div style={{ fontSize: 13, color: row.status === 'candidate' ? T.ivory : T.muted }}>
+          {row.status === 'candidate' ? `次日候选 · ${row.note}` : `未通过 · ${row.note}`}
+        </div>
+        <div className="tick-num" style={{ marginLeft: 'auto', fontSize: 12, color: T.muted }}>流通 {row.mcap}</div>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 16, marginBottom: 4 }}>
+        <div style={{ fontSize: 12, color: T.muted }}>五项核验</div>
+        <div className="tick-num" style={{ fontSize: 12, color: T.muted }}>
+          {row.checks.filter((c) => c.pass).length} / 5
+        </div>
+      </div>
+
+      {row.checks.map((check, i) => (
+        <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 9, padding: '9px 0', borderBottom: `1px solid ${T.lineSoft}` }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 12, lineHeight: '16px', color: T.muted }}>{check.label}</div>
+            <div className="tick-num" style={{ marginTop: 3, fontSize: 13, lineHeight: '18px', color: '#D3D0C6' }}>{check.value}</div>
+          </div>
+          <div style={{ fontSize: 16, lineHeight: '20px', color: check.pass ? T.ivory : T.sellInk, flexShrink: 0 }}>{check.pass ? '✓' : '✗'}</div>
+        </div>
+      ))}
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 13, fontSize: 12, color: T.muted }}>
+        <span className="tick-num">MA5 {fmt2(row.ma5)}</span>
+        <span className="tick-num">MA10 {fmt2(row.ma10)}</span>
+        <span className="tick-num">MA20 {fmt2(row.ma20)}</span>
+        <span className="tick-num">20 日 {signedPct(row.gain20, 1)}</span>
+      </div>
+
+      <div style={{ marginTop: 12, fontSize: 12, lineHeight: '18px', color: T.muted }}>
+        加入观察只进入次日 09:45 复核，不写入持仓，不提交委托。
+      </div>
+
+      <div style={{ marginTop: 12 }}>
+        {addedNow ? (
+          <GhostBtn el="scan-add-detail" onClick={onAdd} style={{ height: 42 }}>已在观察</GhostBtn>
+        ) : (
+          <PrimaryBtn el="scan-add-detail" onClick={onAdd}>加入观察</PrimaryBtn>
+        )}
+      </div>
+    </SheetFrame>
+  );
+}
+
+function ThresholdSheet({ params, onApply, onClose }) {
+  const [draft, setDraft] = useState({ ...params });
+  const bump = (key, dir, step, min, max) => {
+    setDraft((d) => {
+      const next = Math.min(max, Math.max(min, Number((d[key] + dir * step).toFixed(2))));
+      return { ...d, [key]: next };
+    });
+  };
+  const rows = [
+    { key: 'small', label: '小盘换手', hint: '流通市值 < 50 亿', step: 1, min: 2, max: 20, suffix: '%', testid: 'th-small' },
+    { key: 'mid', label: '中盘换手', hint: '50 亿 – < 200 亿', step: 1, min: 2, max: 20, suffix: '%', testid: 'th-mid' },
+    { key: 'big', label: '大盘换手', hint: '≥ 200 亿', step: 1, min: 2, max: 20, suffix: '%', testid: 'th-big' },
+    { key: 'vol', label: '量比门槛', hint: '对近 20 日均量', step: 0.1, min: 0.5, max: 5, suffix: X_TIMES, testid: 'th-vol', digits: 1 },
+    { key: 'cap', label: '核验上限', hint: '本批最多核验', step: 1, min: 4, max: 1000, suffix: '只', testid: 'th-cap' },
+  ];
+  return (
+    <SheetFrame title="调整门槛" subtitle="应用后需重新扫描，当前结果不会自动变化。" onClose={onClose} height={492} el="thresholds">
+      {rows.map((r) => (
+        <div key={r.key} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 0', borderBottom: `1px solid ${T.lineSoft}` }}>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 13, color: T.ivory }}>{r.label}</div>
+            <div style={{ fontSize: 12, color: T.muted, marginTop: 1 }}>{r.hint}</div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button
+              data-el={`${r.testid}-minus`}
+              onClick={() => bump(r.key, -1, r.step, r.min, r.max)}
+              style={{ width: 28, height: 28, border: `1px solid ${T.line}`, color: T.ivory, fontSize: 15, lineHeight: '24px' }}
+            >
+              {MINUS}
+            </button>
+            <span className="tick-num" style={{ width: 52, textAlign: 'center', fontSize: 14, color: T.ivory, whiteSpace: 'nowrap' }}>
+              {r.digits ? Number(draft[r.key]).toFixed(r.digits) : draft[r.key]}{r.suffix}
+            </span>
+            <button
+              data-el={`${r.testid}-plus`}
+              onClick={() => bump(r.key, 1, r.step, r.min, r.max)}
+              style={{ width: 28, height: 28, border: `1px solid ${T.line}`, color: T.ivory, fontSize: 15, lineHeight: '24px' }}
+            >
+              +
+            </button>
+          </div>
+        </div>
+      ))}
+      <div style={{ marginTop: 11, fontSize: 12, lineHeight: '18px', color: T.muted }}>
+        默认：小盘 8% / 中盘 10% / 大盘 5%，量比 1.50{X_TIMES}，核验 24 只。
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginTop: 13 }}>
+        <GhostBtn onClick={onClose} style={{ height: 40 }}>取消</GhostBtn>
+        <PrimaryBtn el="thresholds-apply" onClick={() => onApply(draft)} style={{ height: 40 }}>应用门槛</PrimaryBtn>
+      </div>
+    </SheetFrame>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   Next-day watch
+   -------------------------------------------------------------------------- */
+function WatchScreen({
+  items, expanded, onToggle, refreshing, checkedAt, onRefresh, onMenu, onRemove, onGotoScan,
+}) {
+  const inBook = items.length;
+  const passed = items.filter((i) => i.pass).length;
+  const failed = inBook - passed;
+
+  return (
+    <div style={{ height: 764, display: 'flex', flexDirection: 'column', padding: '6px 16px 12px', background: T.bg }}>
+      <PhoneHeader
+        title="次日观察"
+        meta={`12-05 ${refreshing ? '刷新中' : checkedAt}`}
+        onMenu={onMenu}
+        right={
+          <button
+            data-el="watch-refresh"
+            onClick={onRefresh}
+            aria-label="刷新信号"
+            style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: T.ivory, paddingLeft: 4 }}
+          >
+            <RefreshGlyph spinning={refreshing} />
+            <span>{refreshing ? '刷新中' : '刷新信号'}</span>
+          </button>
+        }
+      />
+
+      {refreshing && (
+        <div style={{ height: 2, marginTop: 2, background: 'rgba(236,233,224,0.14)', overflow: 'hidden', flexShrink: 0 }}>
+          <div className="tick-grow" key="watchbar" style={{ height: 2, width: '100%', background: T.ivory }} />
+        </div>
+      )}
+
+      <div style={{ marginTop: 9, borderTop: `1px solid ${T.line}`, borderBottom: `1px solid ${T.line}`, display: 'flex', flexShrink: 0 }}>
+        {[
+          { n: inBook, l: '在册' },
+          { n: passed, l: '通过' },
+          { n: failed, l: '未通过' },
+        ].map((cell, i) => (
+          <div key={cell.l} style={{ flex: 1, padding: '10px 0 8px', paddingLeft: i === 0 ? 0 : 12, borderLeft: i === 0 ? 'none' : `1px solid ${T.lineSoft}` }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 3 }}>
+              <span className="tick-num" style={{ fontSize: 19, lineHeight: '23px', fontWeight: 500, color: T.ivory }}>{cell.n}</span>
+              <span style={{ fontSize: 12, color: T.muted }}>只</span>
+            </div>
+            <div style={{ fontSize: 12, lineHeight: '16px', color: T.muted, marginTop: 1 }}>{cell.l}</div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ marginTop: 8, display: 'flex', alignItems: 'baseline', gap: 8, flexShrink: 0 }}>
+        <span style={{ fontSize: 12, color: T.muted }}>来自 12-04 15:20 扫描 · 复核 {checkedAt}</span>
+        <button data-el="goto-scan" onClick={onGotoScan} style={{ marginLeft: 'auto', fontSize: 12, color: T.ivory, borderBottom: `1px solid ${T.line}`, paddingBottom: 1 }}>
+          回看选股
+        </button>
+      </div>
+      <div style={{ marginTop: 4, fontSize: 12, lineHeight: '18px', color: T.muted, flexShrink: 0 }}>
+        建议 09:45 后操作；手动刷新，不是后台监控。
+      </div>
+
+      {items.length === 0 ? (
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', paddingBottom: 48 }}>
+          <div style={{ fontSize: 15, fontWeight: 600, color: T.ivory }}>观察名单为空</div>
+          <div style={{ marginTop: 6, fontSize: 14, lineHeight: '21px', color: T.muted, maxWidth: 300 }}>
+            回到换手率选股，把次日候选加入观察后再复核。
+          </div>
+          <div style={{ marginTop: 14, width: 132 }}>
+            <PrimaryBtn el="goto-scan-empty" onClick={onGotoScan}>回看选股</PrimaryBtn>
+          </div>
+        </div>
+      ) : (
+        <div className="tick-scroll" style={{ flex: 1, minHeight: 0, marginTop: 5 }}>
+          {items.map((item) => {
+            const open = expanded === item.code;
+            return (
+              <div key={item.code} data-el="watch-row" data-code={item.code} style={{ borderBottom: `1px solid ${T.lineSoft}` }}>
+                <div onClick={() => onToggle(item.code)} style={{ padding: '10px 0 8px', cursor: 'pointer' }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+                    <span style={{ fontSize: 14, fontWeight: 600, color: T.ivory }}>{item.name}</span>
+                    <span className="tick-num" style={{ fontSize: 12, color: T.muted }}>{item.code}</span>
+                    <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'baseline', gap: 4, whiteSpace: 'nowrap' }}>
+                      <span className="tick-num" style={{ fontSize: 14, color: T.ivory }}>{fmt2(item.price)}</span>
+                      <span style={{ fontSize: 12, color: T.muted }}>元</span>
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3 }}>
+                    <div style={{ width: 4, height: 4, background: item.pass ? T.ivory : T.muted, flexShrink: 0 }} />
+                    <span style={{ fontSize: 12, color: item.pass ? T.ivory : T.muted }}>
+                      {item.pass ? `通过 · 连续 ${item.days} 天` : `未通过 · ${item.note}`}
+                    </span>
+                    <span style={{ marginLeft: 'auto', fontSize: 12, color: T.muted }}>{open ? '收起' : '检查'}</span>
+                  </div>
+                </div>
+
+                {open && (
+                  <div data-el="watch-checks" style={{ padding: '0 0 10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'baseline', padding: '5px 0 3px', borderTop: `1px solid ${T.lineSoft}` }}>
+                      <span style={{ fontSize: 12, color: T.muted }}>五项核验</span>
+                      <span className="tick-num" style={{ marginLeft: 'auto', fontSize: 12, color: T.muted }}>价格 元 / 反弹 %</span>
+                    </div>
+                    {item.checks.map((check, i) => (
+                      <div
+                        key={i}
+                        style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '6px 0', borderTop: `1px solid ${T.lineSoft}` }}
+                      >
+                        <div style={{ width: 106, flexShrink: 0, fontSize: 12, lineHeight: '17px', color: T.muted }}>{check.label}</div>
+                        <div className="tick-num" style={{ flex: 1, fontSize: 13, lineHeight: '18px', color: '#D9D5CA' }}>{check.value}</div>
+                        <div style={{ fontSize: 14, lineHeight: '18px', color: check.pass ? T.ivory : T.sellInk, flexShrink: 0 }}>
+                          {check.pass ? '✓' : '✗'}
+                        </div>
+                      </div>
+                    ))}
+                    <div style={{ display: 'flex', alignItems: 'center', marginTop: 6 }}>
+                      <span className="tick-num" style={{ fontSize: 12, color: T.muted }}>复核 {checkedAt} · 演示分钟价</span>
+                      <button
+                        data-el="watch-remove"
+                        data-code={item.code}
+                        onClick={(e) => { e.stopPropagation(); onRemove(item); }}
+                        style={{ marginLeft: 'auto', fontSize: 12, color: T.muted, borderBottom: `1px solid ${T.lineSoft}`, paddingBottom: 1 }}
+                      >
+                        移除
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          <div style={{ marginTop: 9, fontSize: 12, lineHeight: '18px', color: T.muted }}>
+            无分时数据或取数失败时，该项不算通过。所有状态只存本机。
+          </div>
+        </div>
+      )}
+
+      <div style={{ marginTop: 'auto', flexShrink: 0, paddingTop: 7, fontSize: 12, lineHeight: '16px', color: T.muted, textAlign: 'center' }}>
+        手动复核；不后台监控，不构成投资建议。
+      </div>
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   Add-position calculator
+   -------------------------------------------------------------------------- */
+function parseCalc(c) {
+  const cost = Number(c.origCost);
+  const shares = Number(c.origShares);
+  const addPrice = Number(c.addPrice);
+  const addShares = Number(c.addShares);
+  let fee = 0;
+  let feesOk = true;
+  [c.fee1, c.fee2, c.fee3].forEach((raw) => {
+    if (String(raw).trim() === '') return;
+    const v = Number(raw);
+    if (!isFinite(v) || v < 0) feesOk = false;
+    else fee += v;
+  });
+  const valid = feesOk
+    && isFinite(cost) && cost > 0
+    && isFinite(shares) && shares > 0
+    && isFinite(addPrice) && addPrice > 0
+    && isFinite(addShares) && addShares > 0;
+  if (!valid) return { valid: false, fee: feesOk ? fee : null };
+  const newShares = shares + addShares;
+  const newTotalCost = cost * shares + addPrice * addShares + fee;
+  const unit = newTotalCost / newShares;
+  const drop = cost - unit;
+  const dropPct = (unit / cost - 1) * 100;
+  return { valid: true, cost, shares, addPrice, addShares, fee, newShares, newTotalCost, unit, drop, dropPct };
+}
+
+function CostGauge({ oldCost, newCost }) {
+  const oldY = 14, newY = 86;
+  return (
+    <div style={{ position: 'relative', width: 116, height: 102 }}>
+      <div style={{ position: 'absolute', left: 12, top: oldY, bottom: 16, width: 1, background: 'rgba(236,233,224,0.24)' }} />
+      <div style={{ position: 'absolute', left: 12, top: oldY, width: 12, height: 1, background: 'rgba(236,233,224,0.45)' }} />
+      <div style={{ position: 'absolute', left: 12, top: newY, width: 12, height: 1, background: T.ivory }} />
+      <div className="tick-num" style={{ position: 'absolute', left: 30, top: oldY - 8, fontSize: 12, lineHeight: '16px', color: T.muted, whiteSpace: 'nowrap' }}>
+        原 {fmt2(oldCost)}
+      </div>
+      <div className="tick-num" style={{ position: 'absolute', left: 30, top: newY - 8, fontSize: 12, lineHeight: '16px', color: T.ivory, whiteSpace: 'nowrap' }}>
+        新 {fmt2(newCost)}
+      </div>
+      <div className="tick-num" style={{ position: 'absolute', left: 30, top: 52, fontSize: 12, lineHeight: '16px', color: T.muted }}>差 {fmt2(Math.abs(oldCost - newCost))} 元</div>
+    </div>
+  );
+}
+
+function CalcScreen({ calc, onChange, onReset, onMenu }) {
+  const r = parseCalc(calc);
+  const unitText = r.valid ? fmt2(r.unit) : '—';
+  const formulaLeft = r.valid
+    ? `(${fmt2(r.cost)} ${X_TIMES} ${fmt0(r.shares)} + ${fmt2(r.addPrice)} ${X_TIMES} ${fmt0(r.addShares)} + ${fmt2(r.fee)})`
+    : null;
+  const formulaRight = r.valid ? `÷ ${fmt0(r.newShares)} = ${r.unit.toFixed(4)}` : null;
+
+  return (
+    <div style={{ height: 764, display: 'flex', flexDirection: 'column', padding: '6px 16px 12px', background: T.bg }}>
+      <PhoneHeader title="补仓计算" meta="不写入持仓账户" onMenu={onMenu} />
+      <div style={{ marginTop: 3, fontSize: 12, lineHeight: '18px', color: T.muted }}>
+        改任一数字即重算；费用可留空，按 0 计。
+      </div>
+
+      <div style={{ marginTop: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+          <span style={{ fontSize: 12, color: T.muted }}>原持仓</span>
+          <span style={{ fontSize: 12, color: T.muted }}>本地演示账户</span>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '9px 16px', marginTop: 7 }}>
+          <CalcField label="原成本" unit="元 / 股" el="calc-orig-cost" value={calc.origCost} onChange={(v) => onChange('origCost', v)} />
+          <CalcField label="原持股" unit="股" el="calc-orig-shares" value={calc.origShares} onChange={(v) => onChange('origShares', v)} />
+        </div>
+      </div>
+
+      <div style={{ marginTop: 12, paddingTop: 11, borderTop: `1px solid ${T.lineSoft}` }}>
+        <div style={{ fontSize: 12, color: T.muted }}>补仓</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '9px 16px', marginTop: 7 }}>
+          <CalcField label="补仓价" unit="元 / 股" el="calc-add-price" value={calc.addPrice} onChange={(v) => onChange('addPrice', v)} />
+          <CalcField label="补仓股数" unit="股" el="calc-add-shares" value={calc.addShares} onChange={(v) => onChange('addShares', v)} />
+        </div>
+      </div>
+
+      <div style={{ marginTop: 12, paddingTop: 11, borderTop: `1px solid ${T.lineSoft}` }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+          <span style={{ fontSize: 12, color: T.muted }}>费用</span>
+          <span className="tick-num" style={{ fontSize: 12, color: T.muted }}>
+            合计 {r.fee != null ? fmt2(r.fee) : '—'} 元
+          </span>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginTop: 7 }}>
+          <CalcField label="手续费" unit="元" el="calc-fee1" value={calc.fee1} onChange={(v) => onChange('fee1', v)} />
+          <CalcField label="过户费" unit="元" el="calc-fee2" value={calc.fee2} onChange={(v) => onChange('fee2', v)} />
+          <CalcField label="通信费" unit="元" el="calc-fee3" value={calc.fee3} onChange={(v) => onChange('fee3', v)} />
+        </div>
+      </div>
+
+      <div style={{ marginTop: 13, paddingTop: 12, borderTop: `1px solid ${T.line}` }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+          <span style={{ fontSize: 12, color: T.muted }}>新单位成本</span>
+          <span style={{ fontSize: 12, color: T.muted }}>元 / 股</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 2 }}>
+          <div
+            data-el="calc-new-cost"
+            className="tick-num"
+            style={{ fontSize: 40, lineHeight: '46px', fontWeight: 500, letterSpacing: '-0.03em', color: r.valid ? T.ivory : T.sellInk }}
+          >
+            {unitText}
+          </div>
+          {r.valid && <div style={{ marginLeft: 'auto' }}><CostGauge oldCost={r.cost} newCost={r.unit} /></div>}
+        </div>
+
+        {r.valid ? (
+          <div>
+            <div style={{ fontSize: 14, lineHeight: '20px', color: T.ivory, marginTop: 2 }}>
+              {r.drop >= 0 ? '较原成本降低' : '较原成本升高'}{' '}
+              <span className="tick-num">{fmt2(Math.abs(r.drop))} 元</span>
+              {' / '}
+              <span className="tick-num" style={{ color: r.drop >= 0 ? T.ivory : T.sellInk }}>{signed(r.dropPct, 1)}%</span>
+            </div>
+            <div className="tick-num" style={{ fontSize: 12, lineHeight: '17px', color: T.muted, marginTop: 2 }}>
+              原 {fmt2(r.cost)} 元 / 新 {fmt2(r.unit)} 元
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 10 }}>
+              <div>
+                <div style={{ fontSize: 12, color: T.muted }}>新总股数</div>
+                <div className="tick-num" style={{ fontSize: 14, color: T.ivory, marginTop: 2 }}>{fmt0(r.newShares)} 股</div>
+              </div>
+              <div>
+                <div style={{ fontSize: 12, color: T.muted }}>新总成本</div>
+                <div className="tick-num" style={{ fontSize: 14, color: T.ivory, marginTop: 2 }}>¥{fmt2(r.newTotalCost)}</div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div style={{ marginTop: 3, fontSize: 14, lineHeight: '20px', color: T.sellInk }}>
+            输入无效：价格与股数需大于 0，费用不能为负。
+          </div>
+        )}
+      </div>
+
+      <div style={{ marginTop: 12, paddingTop: 10, borderTop: `1px solid ${T.lineSoft}` }}>
+        <div style={{ fontSize: 12, color: T.muted }}>公式</div>
+        <div
+          data-el="calc-formula"
+          className="tick-num"
+          style={{ marginTop: 4, fontSize: 12, lineHeight: '19px', color: r.valid ? '#C9C6BC' : T.muted, wordBreak: 'break-word' }}
+        >
+          {r.valid ? (
+            <React.Fragment>
+              <div>{formulaLeft}</div>
+              <div>{formulaRight}</div>
+            </React.Fragment>
+          ) : '输入无效，暂不出结果。'}
+        </div>
+      </div>
+
+      <div style={{ marginTop: 'auto', flexShrink: 0 }}>
+        <GhostBtn el="calc-reset" onClick={onReset} style={{ height: 40 }}>重置</GhostBtn>
+        <div style={{ marginTop: 7, fontSize: 12, color: T.muted, textAlign: 'center' }}>
+          结果不写入持仓账户，只做本地测算。
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CalcField({ label, unit, value, onChange, el }) {
+  return (
+    <div style={{ minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 4 }}>
+        <span style={{ fontSize: 12, color: T.muted, whiteSpace: 'nowrap' }}>{label}</span>
+        <span style={{ fontSize: 12, color: T.muted, whiteSpace: 'nowrap' }}>{unit}</span>
+      </div>
+      <input
+        data-el={el}
+        className="tick-input"
+        type="text"
+        inputMode="decimal"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        spellCheck={false}
+        autoComplete="off"
+      />
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   One phone = one state machine
+   -------------------------------------------------------------------------- */
+function AppPhone({ id, initialPage, statusTime = '20:18' }) {
+  const [page, setPage] = useState(initialPage);
+  const [drawer, setDrawer] = useState(false);
+  const [ticker, setTicker] = useState('002402');
+  const [bases, setBases] = useState({ '002402': DEFAULT_BASE });
+  const [refreshedAt, setRefreshedAt] = useState('20:17');
+  const [recordsOpen, setRecordsOpen] = useState(false);
+  const [recordsTab, setRecordsTab] = useState('trades');
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const [pendingSnapshot, setPendingSnapshot] = useState(null);
+  const [scanAdded, setScanAdded] = useState({});
+  const [scanDetail, setScanDetail] = useState(null);
+  const [thresholdsOpen, setThresholdsOpen] = useState(false);
+  const [params, setParams] = useState({ ...SCAN_DEFAULT_PARAMS });
+  const [scanAt, setScanAt] = useState('15:20');
+  const [scanning, setScanning] = useState(false);
+  const [watchItems, setWatchItems] = useState(() => WATCH_SEED.map((w) => ({ ...w })));
+  const [watchExpanded, setWatchExpanded] = useState('000158');
+  const [watchRefreshing, setWatchRefreshing] = useState(false);
+  const [watchCheckedAt, setWatchCheckedAt] = useState('09:47');
+  const [removeItem, setRemoveItem] = useState(null);
+  const [calc, setCalc] = useState({ ...CALC_DEFAULT });
+  const [toast, setToast] = useState(null);
+
+  const timers = useRef({ toast: null, scan: null, watch: null });
+  const clearTimer = (key) => {
+    if (timers.current[key]) {
+      clearTimeout(timers.current[key]);
+      timers.current[key] = null;
+    }
+  };
+  const showToast = (msg) => {
+    clearTimer('toast');
+    setToast(msg);
+    timers.current.toast = setTimeout(() => setToast(null), 2100);
+  };
+  useEffect(() => () => {
+    clearTimeout(timers.current.toast);
+    clearTimeout(timers.current.scan);
+    clearTimeout(timers.current.watch);
+  }, []);
+
+  const base = bases[ticker] || null;
+  const quote = QUOTES[ticker];
+
+  const goPage = (next) => {
+    setPage(next);
+    setDrawer(false);
+    setScanDetail(null);
+    setThresholdsOpen(false);
+  };
+
+  const startScan = () => {
+    if (scanning) return;
+    setScanDetail(null);
+    setScanning(true);
+    clearTimer('scan');
+    timers.current.scan = setTimeout(() => {
+      setScanning(false);
+      setScanAt('15:21');
+      showToast('扫描完成 · 6 只结果与上次相同');
+    }, 1200);
+  };
+
+  const startWatchRefresh = () => {
+    if (watchRefreshing) return;
+    setWatchRefreshing(true);
+    clearTimer('watch');
+    timers.current.watch = setTimeout(() => {
+      setWatchRefreshing(false);
+      setWatchCheckedAt('09:48');
+      showToast(`复核完成 · ${watchItems.length} 只状态与上次相同`);
+    }, 1200);
+  };
+
+  const addScanRow = (row) => {
+    const already = !!scanAdded[row.code];
+    setScanAdded((prev) => ({ ...prev, [row.code]: true }));
+    showToast(already ? `${row.name} 已在观察` : `${row.name} 已加入观察`);
+  };
+
+  const batchAdd = () => {
+    const next = { ...scanAdded };
+    const candidates = SCAN_ROWS.filter((r) => r.status === 'candidate');
+    candidates.forEach((r) => { next[r.code] = true; });
+    setScanAdded(next);
+    showToast('4 只次日候选已加入观察');
+  };
+
+  const applyThresholds = (draft) => {
+    setParams(draft);
+    setThresholdsOpen(false);
+    showToast('门槛已更新 · 重新扫描后生效');
+  };
+
+  const confirmRemove = () => {
+    if (!removeItem) return;
+    const name = removeItem.name;
+    setWatchItems((items) => items.filter((i) => i.code !== removeItem.code));
+    setWatchExpanded(null);
+    setRemoveItem(null);
+    showToast(`已移除 ${name}`);
+  };
+
+  const confirmSnapshot = () => {
+    if (!pendingSnapshot) return;
+    const s = pendingSnapshot;
+    setBases((prev) => ({ ...prev, '002402': s.base }));
+    setPendingSnapshot(null);
+    setRecordsOpen(false);
+    setPage('grid');
+    setTicker('002402');
+    showToast(`已载入 ${s.date} 快照 · 基准 ${fmt2(s.base)} 元`);
+  };
+
+  const pageNode = (() => {
+    if (page === 'grid') {
+      return (
+        <GridScreen
+          ticker={ticker}
+          base={base}
+          refreshedAt={refreshedAt}
+          onTicker={(code) => {
+            setTicker(code);
+            showToast(`已切到 ${QUOTES[code].name} ${code}`);
+          }}
+          onMenu={() => setDrawer(true)}
+          onRefresh={() => {
+            setRefreshedAt('20:18');
+            showToast('行情已刷新 · 12-04 15:00 收盘');
+          }}
+          onRecords={() => setRecordsOpen(true)}
+          onUpdate={() => setUpdateOpen(true)}
+        />
+      );
+    }
+    if (page === 'scan') {
+      return (
+        <ScanScreen
+          params={params}
+          scanAt={scanAt}
+          scanning={scanning}
+          added={scanAdded}
+          watchCount={watchItems.length}
+          onMenu={() => setDrawer(true)}
+          onOpen={(row) => setScanDetail(row)}
+          onAdd={addScanRow}
+          onBatch={batchAdd}
+          onThresholds={() => setThresholdsOpen(true)}
+          onRescan={startScan}
+          onGotoWatch={() => { setPage('watch'); setScanDetail(null); }}
+        />
+      );
+    }
+    if (page === 'watch') {
+      return (
+        <WatchScreen
+          items={watchItems}
+          expanded={watchExpanded}
+          onToggle={(code) => setWatchExpanded((cur) => (cur === code ? null : code))}
+          refreshing={watchRefreshing}
+          checkedAt={watchCheckedAt}
+          onRefresh={startWatchRefresh}
+          onMenu={() => setDrawer(true)}
+          onRemove={(item) => setRemoveItem(item)}
+          onGotoScan={() => { setPage('scan'); setWatchExpanded(null); }}
+        />
+      );
+    }
+    return (
+      <CalcScreen
+        calc={calc}
+        onChange={(key, value) => setCalc((prev) => ({ ...prev, [key]: value }))}
+        onReset={() => { setCalc({ ...CALC_DEFAULT }); showToast('已重置为默认输入'); }}
+        onMenu={() => setDrawer(true)}
+      />
+    );
+  })();
+
+  return (
+    <IosFrame time={statusTime} battery={86} darkMode screenBg={T.bg}>
+      <div className="tick-screen" data-page={page}>
+        {pageNode}
+
+        <Drawer
+          open={drawer}
+          onClose={() => setDrawer(false)}
+          page={page}
+          watchCount={watchItems.length}
+          base={bases['002402']}
+          onNav={goPage}
+        />
+
+        {recordsOpen && (
+          <SheetFrame
+            title="记录与快照"
+            subtitle="只存本机 · 成交 3 / 快照 3 / 日志 3"
+            onClose={() => setRecordsOpen(false)}
+            height={560}
+            el="records"
+          >
+            <RecordsSheet
+              tab={recordsTab}
+              setTab={setRecordsTab}
+              onClose={() => setRecordsOpen(false)}
+              onLoadSnapshot={(s) => setPendingSnapshot(s)}
+            />
+          </SheetFrame>
+        )}
+
+        {scanDetail && (
+          <ScanDetailSheet
+            row={scanDetail}
+            added={scanAdded}
+            onAdd={() => addScanRow(scanDetail)}
+            onClose={() => setScanDetail(null)}
+          />
+        )}
+
+        {thresholdsOpen && (
+          <ThresholdSheet
+            params={params}
+            onApply={applyThresholds}
+            onClose={() => setThresholdsOpen(false)}
+          />
+        )}
+
+        {updateOpen && (
+          <UpdateDialog
+            ticker={ticker}
+            quote={quote}
+            currentBase={base}
+            onConfirm={() => {
+              setBases((prev) => ({ ...prev, [ticker]: quote.price }));
+              setUpdateOpen(false);
+              showToast(`策略已更新 · 基准 ${fmt2(quote.price)} 元 · 每档 500 股`);
+            }}
+            onCancel={() => setUpdateOpen(false)}
+          />
+        )}
+
+        {pendingSnapshot && (
+          <ConfirmDialog
+            title={`载入 ${pendingSnapshot.date} 快照？`}
+            body={`将把 002402 的网格基准覆盖为 ${fmt2(pendingSnapshot.base)} 元。持仓与本地成交记录不变。`}
+            confirmLabel="载入快照"
+            onConfirm={confirmSnapshot}
+            onCancel={() => setPendingSnapshot(null)}
+          />
+        )}
+
+        {removeItem && (
+          <ConfirmDialog
+            title={`移除 ${removeItem.name}？`}
+            body="只从本次次日观察名单移除，不影响扫描结果与本地记录。"
+            confirmLabel="移除"
+            onConfirm={confirmRemove}
+            onCancel={() => setRemoveItem(null)}
+          />
+        )}
+
+        <PhoneToast text={toast} />
+      </div>
+    </IosFrame>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   Board atoms
+   -------------------------------------------------------------------------- */
+const PALETTE = [
+  { name: '石墨', hex: '#0E100F', use: '屏幕底' },
+  { name: '面板', hex: '#151816', use: '读数板' },
+  { name: '米白', hex: '#ECE9E0', use: '主读数' },
+  { name: '琥珀', hex: '#D9A441', use: '现价 / 签名' },
+  { name: '卖区', hex: '#B5533C', use: '高位 / 涨' },
+  { name: '买区', hex: '#5F8268', use: '低位 / 跌' },
+];
+
+function BoardCaption({ meta, title, desc }) {
+  return (
+    <div style={{ height: 38, overflow: 'hidden' }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, whiteSpace: 'nowrap' }}>
+        <span className="tick-num" style={{ fontSize: 12, lineHeight: '17px', color: '#8C908A' }}>{meta}</span>
+        <span style={{ fontSize: 15, lineHeight: '19px', fontWeight: 600, color: T.ivory }}>{title}</span>
+      </div>
+      <div style={{ marginTop: 3, fontSize: 12, lineHeight: '17px', color: T.muted, whiteSpace: 'nowrap' }}>
+        {desc}
+      </div>
+    </div>
+  );
+}
+
+function BoardPhone({ id, initialPage, left, top, scale, meta, title, desc, statusTime = '20:18' }) {
+  const w = 417 * scale;
+  const h = 876 * scale;
+  return (
+    <div data-phone={id} style={{ position: 'absolute', left, top, width: w }}>
+      <BoardCaption meta={meta} title={title} desc={desc} />
+      <div style={{ marginTop: 10, width: w, height: h, position: 'relative' }}>
+        <div style={{ position: 'absolute', left: 0, top: 0, width: 417, height: 876, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
+          <AppPhone id={id} initialPage={initialPage} statusTime={statusTime} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   Detail closeup — the ruler between −2% and −6%, magnified.
+   -------------------------------------------------------------------------- */
+function DetailRuler() {
+  const W = 348, H = 300;
+  const TOP = 18, BOT = 282;
+  const yOf = (p) => TOP + ((-1.2 - p) / 5.6) * (BOT - TOP);
+  const axis = 128;
+  const levels = [
+    { pct: -2, price: 15.48, state: '已触发', triggered: true },
+    { pct: -4, price: 15.17, state: '已触发', triggered: true },
+    { pct: -6, price: 14.85, state: '未触发', triggered: false },
+  ];
+  const yPrice = yOf(-5.13);
+  const yMa = yOf(-2.21);
+  const minors = [];
+  for (let p = -1.4; p >= -6.6; p -= 0.2) {
+    if ([-2, -4, -6].indexOf(Math.round(p * 10) / 10) !== -1) continue;
+    minors.push(Number(p.toFixed(1)));
+  }
+  const mask = 'tickp-detail';
+
+  return (
+    <div style={{ position: 'relative', width: W, height: H }}>
+      <div
+        style={{
+          position: 'absolute', left: 0, right: 0, top: yOf(-2), height: yOf(-6) - yOf(-2),
+          background: 'rgba(95,130,104,0.10)',
+        }}
+      />
+      {minors.map((p) => (
+        <div key={p} style={{ position: 'absolute', left: 108, top: yOf(p), width: 20, height: 1, background: 'rgba(236,233,224,0.22)' }} />
+      ))}
+      <div style={{ position: 'absolute', left: axis, top: TOP, width: 1, height: BOT - TOP, background: 'rgba(236,233,224,0.34)' }} />
+
+      {levels.map((l) => {
+        const y = yOf(l.pct);
+        return (
+          <React.Fragment key={l.pct}>
+            <div style={{ position: 'absolute', left: 92, top: y, width: axis - 92, height: 1, background: l.triggered ? T.buyInk : 'rgba(95,130,104,0.55)' }} />
+            <div className="tick-num" style={{ position: 'absolute', right: W - 90, top: y, transform: 'translateY(-50%)', fontSize: 12, color: l.triggered ? T.ivory : T.muted }}>
+              {l.state}
+            </div>
+            <div className="tick-num" style={{ position: 'absolute', left: axis + 12, top: y, transform: 'translateY(-50%)', fontSize: 18, color: l.triggered ? T.ivory : '#C9C6BC', fontWeight: 500 }}>
+              {fmt2(l.price)}
+            </div>
+            <div className="tick-num" style={{ position: 'absolute', right: 0, top: y, transform: 'translateY(-50%)', fontSize: 13, color: T.muted }}>
+              {pctAxis(l.pct)}
+            </div>
+          </React.Fragment>
+        );
+      })}
+
+      <div
+        style={{
+          position: 'absolute', left: 0, right: 0, top: yMa, height: 1,
+          backgroundImage: 'repeating-linear-gradient(to right, rgba(236,233,224,0.5) 0 5px, transparent 5px 10px)',
+        }}
+      />
+      <div className="tick-num" style={{ position: 'absolute', left: axis + 12, top: yMa + 4, fontSize: 12, color: T.muted }}>
+        MA20 15.45 元
+      </div>
+
+      <div style={{ position: 'absolute', left: 0, right: 0, top: yPrice - 14, height: 28 }}>
+        <svg width={W} height="28" viewBox={`0 0 ${W} 28`} style={{ position: 'absolute', left: 0, top: 0 }}>
+          <defs>
+            <mask id={mask}>
+              <rect x="0" y="0" width={W} height="28" fill="#fff" />
+              <polygon points={`${axis - 36},7.5 ${axis - 12},7.5 ${axis - 24},18.5`} fill="#000" />
+            </mask>
+          </defs>
+          <rect x="22" y="8.5" width={axis - 22} height="11" fill={T.ivory} mask={`url(#${mask})`} />
+          <line x1={axis} y1="1" x2={axis} y2="27" stroke={T.amber} strokeWidth="2" />
+        </svg>
+        <div style={{ position: 'absolute', left: 22, top: -22, display: 'flex', alignItems: 'baseline', gap: 6, whiteSpace: 'nowrap' }}>
+          <span style={{ fontSize: 12, color: T.muted }}>现价</span>
+          <span className="tick-num" style={{ fontSize: 20, lineHeight: '24px', color: T.amber, fontWeight: 500 }}>14.99</span>
+          <span style={{ fontSize: 12, color: T.muted }}>元</span>
+        </div>
+        <div style={{ position: 'absolute', left: axis + 22, top: 0, width: 190 }}>
+          <div className="tick-num" style={{ fontSize: 12, lineHeight: '17px', color: T.muted }}>−5.13% 于基准 15.80</div>
+          <div className="tick-num" style={{ fontSize: 12, lineHeight: '17px', color: T.muted, marginTop: 1 }}>距 −6% 档 0.14 元</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CloseupPanel() {
+  return (
+    <div
+      style={{
+        width: 384, height: 500, background: T.panel, border: `1px solid ${T.line}`,
+        padding: '16px 18px 15px', display: 'flex', flexDirection: 'column',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+          <span style={{ fontSize: 14, fontWeight: 600, color: T.ivory }}>尺身放大</span>
+          <span className="tick-num" style={{ fontSize: 12, color: T.muted }}>−2% 至 −6%</span>
+        </div>
+        <span className="tick-num" style={{ fontSize: 12, color: T.muted }}>1 : 3</span>
+      </div>
+      <div style={{ marginTop: 10, flex: 1, minHeight: 0 }}>
+        <DetailRuler />
+      </div>
+      <div style={{ borderTop: `1px solid ${T.lineSoft}`, paddingTop: 10, marginTop: 12 }}>
+        {[
+          '六档按基准 15.80 元的 2% 步长等距；每档 500 股。',
+          '现价 14.99 在 −4% 与 −6% 之间。',
+          '−2%、−4% 两档买入已触发，−6% 档未到。',
+          'MA20 15.45 在 −2% 档下方 0.03 元，暂缓加仓。',
+        ].map((line) => (
+          <div key={line} style={{ fontSize: 12, lineHeight: '18px', color: T.muted, marginTop: 2 }}>
+            {line}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   Drawer still — the side sheet and its signature, at 300px.
+   -------------------------------------------------------------------------- */
+function DrawerStill() {
+  const entries = [
+    { label: '网格策略', sub: '002402 / 基准 15.80 元', active: true },
+    { label: '换手率选股', sub: '扫描 6 只 / 观察 4 只', active: false },
+    { label: '补仓计算', sub: '新单位成本 15.92 元', active: false },
+  ];
+  return (
+    <div style={{ width: 300, height: 556, background: T.panel, border: `1px solid ${T.line}`, display: 'flex', flexDirection: 'column' }}>
+      <div style={{ padding: '16px 18px 14px', display: 'flex', alignItems: 'center', gap: 10 }}>
+        <GridMark size={18} />
+        <div>
+          <div className="tick-latin" style={{ fontSize: 12, fontWeight: 600, letterSpacing: '0.09em', color: T.ivory, lineHeight: '15px' }}>Grid Strategy</div>
+          <div style={{ fontSize: 12, color: T.muted, lineHeight: '15px', marginTop: 2 }}>本地账本 / 不交易</div>
+        </div>
+      </div>
+      <Hairline style={{ background: T.line }} />
+      {entries.map((e) => (
+        <div
+          key={e.label}
+          style={{
+            position: 'relative', padding: '14px 18px 13px', minHeight: 62,
+            borderBottom: `1px solid ${T.lineSoft}`,
+            background: e.active ? 'rgba(236,233,224,0.045)' : 'transparent',
+          }}
+        >
+          {e.active && <div style={{ position: 'absolute', left: 0, top: 13, bottom: 13, width: 2, background: T.ivory }} />}
+          <div style={{ fontSize: 15, lineHeight: '20px', color: e.active ? T.ivory : '#C7C4BA', fontWeight: e.active ? 600 : 500 }}>{e.label}</div>
+          <div className="tick-num" style={{ fontSize: 12, lineHeight: '17px', color: T.muted, marginTop: 1 }}>{e.sub}</div>
+        </div>
+      ))}
+      <div style={{ flex: 1 }} />
+      <div style={{ padding: '14px 18px 16px', borderTop: `1px solid ${T.lineSoft}` }}>
+        <div style={{ fontSize: 12, color: T.muted }}>本地数据 · 无账户 · 不交易</div>
+        <div style={{ marginTop: 13 }}>
+          <SignatureBlock />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   Board header / footer / background
+   -------------------------------------------------------------------------- */
+function BoardHeader() {
+  return (
+    <div style={{ position: 'absolute', left: 72, top: 56, width: 1296 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ width: 26, height: 1, background: 'rgba(236,233,224,0.45)' }} />
+        <div className="tick-num" style={{ fontSize: 12, letterSpacing: '0.14em', color: T.muted }}>01 / 刻度台</div>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 48, marginTop: 14 }}>
+        <div style={{ width: 660, flexShrink: 0 }}>
+          <div style={{ fontFamily: F.cn, fontSize: 60, lineHeight: 1.12, fontWeight: 700, letterSpacing: '-0.035em', color: T.ivory }}>
+            把价位，<br />放到一把尺上。
+          </div>
+        </div>
+        <div style={{ width: 580, paddingTop: 3 }}>
+          <div style={{ fontSize: 15, lineHeight: 1.8, color: '#A8ABA3', fontFamily: F.cn, wordBreak: 'keep-all' }}>
+            网格策略本来就是在价格轴上固定六个点：基准 15.80，上下 2% / 4% / 6%，每档 500 股。界面因此长成一把按真实比例画的纵尺——六档等距，所有读数带单位，只有“现在”用琥珀。
+          </div>
+          <div style={{ display: 'flex', gap: 22, marginTop: 17, flexWrap: 'wrap' }}>
+            {[
+              ['量程', '±6%'],
+              ['步长', '2% / 档'],
+              ['单档', '500 股'],
+              ['基准', '15.80 元'],
+            ].map(([k, v]) => (
+              <div key={k} style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+                <span style={{ fontSize: 12, color: T.muted }}>{k}</span>
+                <span className="tick-num" style={{ fontSize: 13, color: '#D3D0C6' }}>{v}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div style={{ position: 'absolute', left: 0, right: 0, top: 188, height: 1, background: T.boardLine }} />
+    </div>
+  );
+}
+
+function BoardFooter() {
+  return (
+    <div style={{ position: 'absolute', left: 72, right: 72, top: 1822, borderTop: `1px solid ${T.boardLine}`, paddingTop: 16, display: 'flex', gap: 32 }}>
+      <div style={{ width: 508 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, height: 16 }}>
+          <GridMark size={12} />
+          <span className="tick-latin" style={{ fontSize: 12, fontWeight: 600, letterSpacing: '0.08em', color: T.ivory }}>Grid Strategy</span>
+          <span className="tick-num" style={{ fontSize: 12, color: T.muted, marginLeft: 4 }}>1.0.0+1</span>
+        </div>
+        <div style={{ marginTop: 10, fontSize: 12, lineHeight: '19px', color: T.muted }}>
+          行情：腾讯行情公开接口，2026-12-04 收盘实况；抓取 20:19 CST。<br />
+          参考：Bevel — AI Health Coach（App Store 2026 入围），仅取“大状态 + 支撑指标”的同媒介底线；不借天蓝、圆环、圆角卡。<br />
+          借 Dieter Rams / Braun 功能主义：测量、秩序、少而准确；不借乳白塑料、收音机格栅、橙色拨杆。
+        </div>
+      </div>
+      <div style={{ width: 1, background: T.boardLine }} />
+      <div style={{ width: 388 }}>
+        <div style={{ fontSize: 12, color: T.muted, lineHeight: '16px' }}>色板</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '9px 18px', marginTop: 9 }}>
+          {PALETTE.map((p) => (
+            <div key={p.hex} style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+              <div style={{ width: 10, height: 10, background: p.hex, border: '1px solid rgba(236,233,224,0.18)', flexShrink: 0 }} />
+              <span style={{ fontSize: 12, color: '#C9C6BC', whiteSpace: 'nowrap' }}>{p.name}</span>
+              <span className="tick-num" style={{ fontSize: 12, color: T.muted, whiteSpace: 'nowrap' }}>{p.hex}</span>
+            </div>
+          ))}
+        </div>
+        <div style={{ marginTop: 10, fontSize: 12, lineHeight: '18px', color: T.muted }}>
+          琥珀只标现价与签名警示；红绿只标卖区 / 买区与 A 股涨跌。颜色不单独作数，旁边总有字。
+        </div>
+      </div>
+      <div style={{ width: 1, background: T.boardLine }} />
+      <div style={{ flex: 1 }}>
+        <div style={{ fontSize: 12, color: T.muted, lineHeight: '16px' }}>说明</div>
+        <div style={{ marginTop: 9, fontSize: 12, lineHeight: '19px', color: '#C9C6BC' }}>
+          借 Rams 功能主义；行情为 2026-12-04 收盘实况；持仓/记录/复核为演示；不构成投资建议。
+        </div>
+        <div style={{ marginTop: 7, fontSize: 12, lineHeight: '19px', color: T.muted }}>
+          深色工作台 20:18（19:00 后自动深色）；复核屏按 12-05 09:47 演示，状态栏同步。扫描 15:20 是屏内时间。
+          本原型不连接券商、不读取账户、不提交委托。
+        </div>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 12 }}>
+          <span className="tick-num" style={{ fontSize: 12, color: T.muted }}>TICK / 01</span>
+          <span className="tick-num" style={{ fontSize: 12, color: T.muted }}>1440 × 2000</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BoardBackdrop() {
+  return (
+    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
+      <div
+        style={{
+          position: 'absolute', inset: 0,
+          backgroundImage: 'repeating-linear-gradient(to bottom, rgba(236,233,224,0.030) 0px, rgba(236,233,224,0.030) 1px, transparent 1px, transparent 120px)',
+        }}
+      />
+      <div style={{ position: 'absolute', left: 34, top: 280, width: 1, height: 1520, background: 'rgba(236,233,224,0.07)' }} />
+      <div
+        style={{
+          position: 'absolute', left: 24, top: 280, width: 12, height: 1520,
+          backgroundImage: 'repeating-linear-gradient(to bottom, rgba(236,233,224,0.20) 0px, rgba(236,233,224,0.20) 1px, transparent 1px, transparent 24px)',
+        }}
+      />
+      <div style={{ position: 'absolute', right: 34, top: 280, width: 1, height: 1520, background: 'rgba(236,233,224,0.07)' }} />
+      <div
+        style={{
+          position: 'absolute', right: 24, top: 280, width: 12, height: 1520,
+          backgroundImage: 'repeating-linear-gradient(to bottom, rgba(236,233,224,0.20) 0px, rgba(236,233,224,0.20) 1px, transparent 1px, transparent 24px)',
+        }}
+      />
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   The board
+   -------------------------------------------------------------------------- */
+function App() {
+  return (
+    <div style={{ position: 'relative', width: 1440, height: 2000, background: T.boardBg, overflow: 'hidden' }}>
+      <BoardBackdrop />
+      <BoardHeader />
+
+      <BoardPhone
+        id="grid"
+        initialPage="grid"
+        left={72}
+        top={286}
+        scale={0.92}
+        meta="002402 / 20:18"
+        title="网格策略"
+        desc="六档按 2% 等距，现价是一根白条。"
+      />
+      <BoardPhone
+        id="scan"
+        initialPage="scan"
+        left={520}
+        top={258}
+        scale={0.78}
+        meta="5,428 只 / 15:20"
+        title="换手率选股"
+        desc="六只结果逐条过五项。"
+      />
+      <BoardPhone
+        id="watch"
+        initialPage="watch"
+        left={880}
+        top={334}
+        scale={0.77}
+        statusTime="09:47"
+        meta="12-05 09:47"
+        title="次日观察"
+        desc="手动复核，逐项展开。"
+      />
+      <BoardPhone
+        id="calc"
+        initialPage="calc"
+        left={520}
+        top={1040}
+        scale={0.78}
+        meta="3,200 股 / 15.92 元"
+        title="补仓计算"
+        desc="改一个输入，成本当场重算。"
+      />
+
+      <div style={{ position: 'absolute', left: 72, top: 1174, width: 384 }}>
+        <BoardCaption meta="1:3 / 局部" title="现价指针" desc="−2% 到 −6% 三档放大。" />
+        <div style={{ marginTop: 10 }}>
+          <CloseupPanel />
+        </div>
+      </div>
+
+      <div style={{ position: 'absolute', left: 1054, top: 1092, width: 300 }}>
+        <BoardCaption meta="300 px / 静态" title="抽屉与签名" desc="三页入口与签名倒计时。" />
+        <div style={{ marginTop: 10 }}>
+          <DrawerStill />
+        </div>
+      </div>
+
+      <BoardFooter />
+    </div>
+  );
+}
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<App />);
+
+
+
+
+
+</script>
+</body>
+</html>

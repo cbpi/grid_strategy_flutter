@@ -1,0 +1,10 @@
+import { chromium } from 'playwright-core';
+const [url] = process.argv.slice(2);
+const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args:['--no-sandbox'] });
+const page = await browser.newPage({ viewport: { width: 1440, height: 1200 } });
+const errs=[]; page.on('pageerror', e=>errs.push(String(e)));
+await page.goto(url, { waitUntil:'networkidle', timeout:60000 });
+await page.waitForTimeout(1200);
+const buttons = await page.locator('button').evaluateAll(els => els.map(e => ({ text: (e.innerText||'').trim().replace(/\s+/g,' ').slice(0,40), aria: e.getAttribute('aria-label'), title: e.getAttribute('title'), visible: !!(e.offsetWidth||e.offsetHeight) })).filter(x=>x.visible));
+console.log(JSON.stringify({title: await page.title(), buttons, errs}, null, 2));
+await browser.close();

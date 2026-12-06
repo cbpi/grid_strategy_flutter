@@ -1,0 +1,2221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>持仓簿 / LEDGER · Grid Strategy 02</title>
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@300;400;500&family=Spectral:ital,wght@0,400;0,500;1,400&display=swap');
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #E9E0CE; }
+body { color: #262019; -webkit-font-smoothing: antialiased; text-rendering: geometricPrecision; }
+#root { min-height: 100vh; }
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+input { font: inherit; color: inherit; }
+a { color: inherit; }
+
+.lp-board { position: relative; width: 1440px; margin: 0 auto; background: #E9E0CE; overflow: hidden; }
+
+.lp-scroll { scrollbar-width: none; -ms-overflow-style: none; }
+.lp-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+.lp-btn { transition: background-color .16s ease, color .16s ease, border-color .16s ease; }
+.lp-btn-primary:hover { background: #3B3327 !important; }
+.lp-btn-line:hover { background: rgba(38,32,25,.055); }
+.lp-btn-quiet:hover { color: #262019 !important; text-decoration-color: #262019 !important; }
+.lp-row { transition: background-color .16s ease; }
+.lp-row:hover { background: rgba(38,32,25,.045); }
+.lp-link { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; cursor: pointer; }
+.lp-link:hover { color: #262019; }
+
+@keyframes lpStampIn {
+  0%   { opacity: 0; transform: scale(1.46) rotate(0deg); }
+  52%  { opacity: .97; transform: scale(.955) rotate(-5.4deg); }
+  76%  { transform: scale(1.025) rotate(-3.2deg); }
+  100% { opacity: 1; transform: scale(1) rotate(var(--rot, -4deg)); }
+}
+.lp-stamp { animation: lpStampIn 520ms cubic-bezier(.2,.74,.2,1) both; }
+
+@keyframes lpDrawerIn { from { transform: translateX(-22px); opacity: .4; } to { transform: translateX(0); opacity: 1; } }
+.lp-drawer-in { animation: lpDrawerIn 240ms cubic-bezier(.2,.7,.2,1) both; }
+@keyframes lpMaskIn { from { opacity: 0; } to { opacity: 1; } }
+.lp-mask-in { animation: lpMaskIn 220ms ease both; }
+@keyframes lpSheetIn { from { transform: translateY(30px); opacity: .45; } to { transform: translateY(0); opacity: 1; } }
+.lp-sheet-in { animation: lpSheetIn 280ms cubic-bezier(.2,.75,.2,1) both; }
+@keyframes lpRiseIn { from { transform: translateY(10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+.lp-rise-in { animation: lpRiseIn 240ms ease both; }
+@keyframes lpHintPulse { 0% { opacity: .25; } 50% { opacity: 1; } 100% { opacity: .25; } }
+.lp-pulse { animation: lpHintPulse 900ms ease-in-out infinite; }
+
+.lp-scanbar { transition: width 1.05s linear; }
+.lp-fade-mask { animation: lpMaskIn 180ms ease both; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<!-- ============================================================= -->
+<!-- A · IosFrame (copied verbatim) + shared ledger language       -->
+<!-- ============================================================= -->
+<script type="text/babel">
+/**
+ * IosFrame — iPhone设备边框
+ *
+ * 参考iPhone 15 Pro（393×852 logical pixels）
+ * 含：灵动岛 + 状态栏（时间/信号/电池）+ Home Indicator + 圆角
+ *
+ * 用法：
+ *   <IosFrame time="9:41" battery={85}>
+ *     <YourAppContent />
+ *   </IosFrame>
+ *
+ * 自定义：
+ *   <IosFrame width={390} height={844} darkMode showKeyboard>
+ *     ...
+ *   </IosFrame>
+ *
+ * 满版彩色屏（整屏一个颜色、或顶上是照片）：传 screenBg，让状态栏那一条跟着屏幕底色走，
+ * 不然内容从 54px 往下才开始，顶上会留一条白（或黑）：
+ *   <IosFrame screenBg="#2E7D5B" darkMode>…</IosFrame>
+ */
+
+const iosFrameStyles = {
+  wrapper: {
+    display: 'inline-block',
+    padding: 12,
+    background: '#000',
+    borderRadius: 60,
+    boxShadow: '0 0 0 2px #1f2937, 0 20px 60px rgba(0,0,0,0.3)',
+    position: 'relative',
+  },
+  screen: {
+    position: 'relative',
+    borderRadius: 48,
+    overflow: 'hidden',
+    background: '#fff',
+  },
+  statusBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 54,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '0 32px 0 32px',
+    fontSize: 16,
+    fontWeight: 600,
+    fontFamily: '-apple-system, "SF Pro Text", sans-serif',
+    zIndex: 20,
+    pointerEvents: 'none',
+  },
+  dynamicIsland: {
+    position: 'absolute',
+    top: 12,
+    left: '50%',
+    transform: 'translateX(-50%)',
+    width: 124,
+    height: 36,
+    background: '#000',
+    borderRadius: 999,
+    zIndex: 30,
+  },
+  statusIcons: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+  },
+  signalIcon: {
+    display: 'flex',
+    alignItems: 'flex-end',
+    gap: 2,
+    height: 12,
+  },
+  signalBar: {
+    width: 3,
+    background: 'currentColor',
+    borderRadius: 1,
+  },
+  wifiIcon: {
+    width: 16,
+    height: 12,
+    position: 'relative',
+  },
+  batteryIcon: {
+    width: 26,
+    height: 12,
+    border: '1.5px solid currentColor',
+    borderRadius: 3,
+    padding: 1,
+    position: 'relative',
+    opacity: 0.8,
+  },
+  batteryCap: {
+    position: 'absolute',
+    top: 3,
+    right: -3,
+    width: 2,
+    height: 6,
+    background: 'currentColor',
+    borderRadius: '0 1px 1px 0',
+  },
+  content: {
+    position: 'absolute',
+    top: 54,
+    left: 0,
+    right: 0,
+    bottom: 34,
+    overflow: 'auto',
+  },
+  homeIndicator: {
+    position: 'absolute',
+    bottom: 10,
+    left: '50%',
+    transform: 'translateX(-50%)',
+    width: 140,
+    height: 5,
+    background: 'rgba(0,0,0,0.3)',
+    borderRadius: 999,
+    zIndex: 10,
+  },
+  homeIndicatorDark: {
+    background: 'rgba(255,255,255,0.5)',
+  },
+};
+
+function IosFrame({
+  children,
+  width = 393,
+  height = 852,
+  time = '9:41',
+  battery = 100,
+  darkMode = false,
+  showStatusBar = true,
+  showDynamicIsland = true,
+  showHomeIndicator = true,
+  screenBg,
+}) {
+  const textColor = darkMode ? '#fff' : '#000';
+
+  return (
+    <div style={iosFrameStyles.wrapper}>
+      <div style={{
+        ...iosFrameStyles.screen,
+        width,
+        height,
+        background: screenBg || (darkMode ? '#000' : '#fff'),
+      }}>
+        {showStatusBar && (
+          <div data-lint-skip="" style={{ ...iosFrameStyles.statusBar, color: textColor }}>
+            <span>{time}</span>
+            <div style={iosFrameStyles.statusIcons}>
+              <div style={iosFrameStyles.signalIcon}>
+                <div style={{ ...iosFrameStyles.signalBar, height: 4 }} />
+                <div style={{ ...iosFrameStyles.signalBar, height: 6 }} />
+                <div style={{ ...iosFrameStyles.signalBar, height: 9 }} />
+                <div style={{ ...iosFrameStyles.signalBar, height: 11 }} />
+              </div>
+              <svg width="16" height="12" viewBox="0 0 16 12" fill="none" style={{ color: textColor }}>
+                <path d="M8 11.5a1 1 0 100-2 1 1 0 000 2z" fill="currentColor" />
+                <path d="M3 7.5a7 7 0 0110 0" stroke="currentColor" strokeWidth="1.3" fill="none" strokeLinecap="round" />
+                <path d="M1 4.5a11 11 0 0114 0" stroke="currentColor" strokeWidth="1.3" fill="none" strokeLinecap="round" opacity="0.7" />
+              </svg>
+              <div style={iosFrameStyles.batteryIcon}>
+                <div style={{
+                  width: `${battery}%`,
+                  height: '100%',
+                  background: 'currentColor',
+                  borderRadius: 1,
+                  opacity: 0.9,
+                }} />
+                <div style={iosFrameStyles.batteryCap} />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showDynamicIsland && <div style={iosFrameStyles.dynamicIsland} />}
+
+        <div style={iosFrameStyles.content}>
+          {children}
+        </div>
+
+        {showHomeIndicator && (
+          <div style={{
+            ...iosFrameStyles.homeIndicator,
+            ...(darkMode ? iosFrameStyles.homeIndicatorDark : {}),
+          }} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+if (typeof window !== 'undefined') {
+  window.IosFrame = IosFrame;
+}
+
+// ---------------------------------------------------------------
+// Pocket ledger · shared tokens
+// ---------------------------------------------------------------
+const LT = {
+  board: '#E9E0CE',
+  paper: '#F2ECDF',
+  paperLift: '#F8F2E6',
+  paperDeep: '#EAE2D1',
+  ink: '#262019',
+  ink2: '#4B4338',
+  ink3: '#625A4D',
+  gray: '#7B7367',
+  hair: 'rgba(38,32,25,.30)',
+  hairMid: 'rgba(38,32,25,.18)',
+  hairSoft: 'rgba(38,32,25,.11)',
+  hairFaint: 'rgba(38,32,25,.06)',
+  red: '#A63B2A',
+  redDeep: '#8E3123',
+  jade: '#5E7B68',
+  jadeInk: '#45604F',
+  green: '#2E6A4B',
+};
+
+const LF = {
+  serif: '"Songti SC", "Noto Serif SC", "STSong", "SimSun", serif',
+  mono: '"IBM Plex Mono", "SFMono-Regular", Menlo, Consolas, monospace',
+  sans: '"PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
+};
+
+const ledgerSharedStyles = {
+  page: {
+    position: 'relative',
+    height: '100%',
+    background: LT.paper,
+    overflow: 'hidden',
+  },
+  grain: {
+    position: 'absolute',
+    inset: 0,
+    zIndex: 0,
+    pointerEvents: 'none',
+    backgroundImage: 'repeating-linear-gradient(to bottom, rgba(38,32,25,.040) 0px, rgba(38,32,25,.040) 1px, transparent 1px, transparent 22px)',
+    opacity: .55,
+  },
+  marginLine: {
+    position: 'absolute',
+    left: 12,
+    top: 0,
+    bottom: 0,
+    width: 1,
+    background: 'rgba(38,32,25,.10)',
+    zIndex: 0,
+  },
+  contentLayer: {
+    position: 'relative',
+    zIndex: 1,
+    height: '100%',
+    display: 'flex',
+    flexDirection: 'column',
+  },
+};
+
+function LPage({ children, screenBg, dataPage }) {
+  return (
+    <div data-page={dataPage || 'unknown'} style={{ ...ledgerSharedStyles.page, background: screenBg || LT.paper }}>
+      <div aria-hidden="true" style={ledgerSharedStyles.grain} />
+      <div aria-hidden="true" style={ledgerSharedStyles.marginLine} />
+      <div style={ledgerSharedStyles.contentLayer}>{children}</div>
+    </div>
+  );
+}
+
+function LRule({ color, weight = 1, style }) {
+  return <div style={{ height: weight, background: color || LT.hairMid, width: '100%', flex: 'none', ...style }} />;
+}
+
+function LMenuGlyph() {
+  return (
+    <svg width="15" height="11" viewBox="0 0 15 11" aria-hidden="true" style={{ display: 'block' }}>
+      <rect x="0" y="0" width="15" height="1.2" fill="currentColor" />
+      <rect x="0" y="4.8" width="15" height="1.2" fill="currentColor" />
+      <rect x="0" y="9.6" width="15" height="1.2" fill="currentColor" />
+    </svg>
+  );
+}
+
+function LTopBar({ onMenu, right, center }) {
+  return (
+    <div style={{ height: 30, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flex: 'none' }}>
+      <button data-qa="menu" onClick={onMenu} className="lp-btn lp-btn-quiet"
+        aria-label="打开目录"
+        style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '4px 0', color: LT.ink2, fontFamily: LF.sans, fontSize: 12 }}>
+        <LMenuGlyph />
+        <span>目录</span>
+      </button>
+      <div style={{ fontFamily: LF.serif, fontSize: 12, letterSpacing: '.045em', color: LT.ink3 }}>
+        {center || 'Grid Strategy'}
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', minWidth: 62 }}>{right}</div>
+    </div>
+  );
+}
+
+function LSeal({ size = 66, chars = ['暂', '缓', '加', '仓'], rotate = -4, animate = false, fid = 'a', caption, sub }) {
+  const id = 'lpseal_' + fid;
+  const fs = 24.5;
+  return (
+    <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 7 }}>
+      <div
+        className={animate ? 'lp-stamp' : ''}
+        style={{
+          width: size, height: size, transform: 'rotate(' + rotate + 'deg)',
+          '--rot': rotate + 'deg', position: 'relative',
+        }}>
+        <svg width={size} height={size} viewBox="0 0 100 100" aria-label={'印章：' + chars.join('')} role="img"
+          style={{ display: 'block', overflow: 'visible' }}>
+          <defs>
+            <filter id={id} x="-12%" y="-12%" width="124%" height="124%">
+              <feTurbulence type="fractalNoise" baseFrequency="0.86" numOctaves="2" seed="7" result="noise" />
+              <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.7" xChannelSelector="R" yChannelSelector="G" />
+            </filter>
+          </defs>
+          <g filter={'url(#' + id + ')'} opacity="0.95">
+            <rect x="5" y="5" width="90" height="90" fill={LT.red} />
+            <rect x="11.5" y="11.5" width="77" height="77" fill="none" stroke={LT.paper} strokeWidth="2.2" opacity=".92" />
+            <text x="30.5" y="31" fill={LT.paper} fontFamily={LF.serif} fontWeight="700" fontSize={fs} textAnchor="middle" dominantBaseline="middle">{chars[0]}</text>
+            <text x="70.5" y="31" fill={LT.paper} fontFamily={LF.serif} fontWeight="700" fontSize={fs} textAnchor="middle" dominantBaseline="middle">{chars[1]}</text>
+            <text x="30.5" y="71" fill={LT.paper} fontFamily={LF.serif} fontWeight="700" fontSize={fs} textAnchor="middle" dominantBaseline="middle">{chars[2]}</text>
+            <text x="70.5" y="71" fill={LT.paper} fontFamily={LF.serif} fontWeight="700" fontSize={fs} textAnchor="middle" dominantBaseline="middle">{chars[3]}</text>
+          </g>
+          <circle cx="98" cy="52" r="1.7" fill={LT.red} opacity=".32" />
+          <circle cx="92" cy="96" r="1.1" fill={LT.red} opacity=".26" />
+          <circle cx="4" cy="88" r="1.2" fill={LT.red} opacity=".24" />
+          <circle cx="16" cy="2" r="0.9" fill={LT.red} opacity=".22" />
+        </svg>
+      </div>
+      {caption ? (
+        <div style={{ textAlign: 'center', fontFamily: LF.sans, fontSize: 12, lineHeight: 1.4, color: LT.ink3, whiteSpace: 'pre-line' }}>{caption}</div>
+      ) : null}
+      {sub ? (
+        <div style={{ textAlign: 'center', fontFamily: LF.sans, fontSize: 12, lineHeight: 1.4, color: LT.ink3, whiteSpace: 'pre-line' }}>{sub}</div>
+      ) : null}
+    </div>
+  );
+}
+
+function LButton({ children, variant = 'line', onClick, disabled = false, dataQa, style, ariaLabel }) {
+  const primary = variant === 'primary';
+  return (
+    <button
+      type="button"
+      data-qa={dataQa}
+      aria-label={ariaLabel}
+      disabled={disabled}
+      onClick={onClick}
+      className={'lp-btn ' + (primary ? 'lp-btn-primary' : variant === 'quiet' ? 'lp-btn-quiet' : 'lp-btn-line')}
+      style={{
+        height: 40,
+        padding: '0 14px',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        fontFamily: LF.serif,
+        fontSize: 14,
+        letterSpacing: '.02em',
+        color: primary ? LT.paper : LT.ink,
+        background: primary ? LT.ink : 'transparent',
+        border: primary ? '1px solid ' + LT.ink : '1px solid ' + LT.hair,
+        opacity: disabled ? .46 : 1,
+        cursor: disabled ? 'default' : 'pointer',
+        ...style,
+      }}>
+      {children}
+    </button>
+  );
+}
+
+function LPageFoot({ left, right, children }) {
+  return (
+    <div style={{ flex: 'none', padding: '0 22px 7px' }}>
+      <LRule color={LT.hairMid} />
+      <div style={{ paddingTop: 8 }}>{children}</div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 6 }}>
+        <div className="lp-footnote" style={{ fontFamily: LF.sans, fontSize: 12, lineHeight: 1.3, color: LT.ink3 }}>{left || '规则提示，不构成投资建议。'}</div>
+        <div style={{ fontFamily: LF.serif, fontSize: 12, color: LT.ink3 }}>{right}</div>
+      </div>
+    </div>
+  );
+}
+
+function LToast({ text }) {
+  if (!text) return null;
+  return (
+    <div className="lp-rise-in" style={{
+      position: 'absolute', left: 20, right: 20, bottom: 88, zIndex: 60,
+      background: LT.paperLift, border: '1px solid ' + LT.ink,
+      boxShadow: '3px 3px 0 rgba(38,32,25,.12)',
+      padding: '10px 12px 10px 14px',
+      display: 'flex', gap: 9, alignItems: 'flex-start',
+    }}>
+      <div style={{ width: 3, alignSelf: 'stretch', background: LT.ink, flex: 'none' }} />
+      <div style={{ fontFamily: LF.serif, fontSize: 13, lineHeight: 1.55, color: LT.ink }}>{text}</div>
+    </div>
+  );
+}
+
+function LMask({ onClose, dataQa }) {
+  return (
+    <div data-qa={dataQa || 'modal-mask'} onClick={onClose} className="lp-mask-in"
+      style={{ position: 'absolute', inset: 0, background: 'rgba(38,32,25,.42)', zIndex: 1, pointerEvents: 'auto' }} />
+  );
+}
+
+function LModal({ title, kicker, onClose, children, width = 318 }) {
+  return (
+    <div style={{ position: 'absolute', inset: 0, zIndex: 46, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
+      <LMask onClose={onClose} dataQa="modal-mask" />
+      <div className="lp-rise-in" style={{
+        position: 'relative', zIndex: 2, width, maxHeight: 620, overflow: 'auto', pointerEvents: 'auto',
+        background: LT.paperLift, border: '1px solid ' + LT.ink,
+        boxShadow: '4px 4px 0 rgba(38,32,25,.14)',
+        margin: '0 18px', padding: '0 18px 16px',
+      }}>
+        <div style={{ height: 5 }} />
+        <div style={{ borderTop: '2px solid ' + LT.ink, borderBottom: '1px solid ' + LT.hair, padding: '10px 0 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
+          <div>
+            {kicker ? <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginBottom: 4 }}>{kicker}</div> : null}
+            <div style={{ fontFamily: LF.serif, fontSize: 18, fontWeight: 600, color: LT.ink }}>{title}</div>
+          </div>
+          <button onClick={onClose} data-qa="modal-close" className="lp-btn lp-btn-quiet"
+            style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, padding: '4px 0' }}>合上</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function LSheet({ title, kicker, onClose, children, height = 444 }) {
+  return (
+    <div style={{ position: 'absolute', inset: 0, zIndex: 42, pointerEvents: 'none' }}>
+      <LMask onClose={onClose} dataQa="sheet-mask" />
+      <div className="lp-sheet-in" style={{
+        position: 'absolute', left: 0, right: 0, bottom: 0, height,
+        background: LT.paperLift, borderTop: '2px solid ' + LT.ink,
+        zIndex: 2, display: 'flex', flexDirection: 'column', pointerEvents: 'auto',
+      }}>
+        <div style={{ padding: '12px 20px 0', flex: 'none' }}>
+          {kicker ? <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginBottom: 4 }}>{kicker}</div> : null}
+          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+            <div style={{ fontFamily: LF.serif, fontSize: 18, fontWeight: 600 }}>{title}</div>
+            <button onClick={onClose} data-qa="sheet-close" className="lp-btn lp-btn-quiet"
+              style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, padding: '4px 0' }}>合上</button>
+          </div>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------
+// Drawer / contents page
+// ---------------------------------------------------------------
+const LDrawerEntries = [
+  { key: 'grid', title: '网格策略', note: '002402 和而泰', folio: '12' },
+  { key: 'scan', title: '换手率选股', note: '筛选单', folio: '28' },
+  { key: 'calc', title: '补仓计算', note: '稿纸', folio: '41' },
+];
+
+function LSignature({ compact = false, hideEnd = false }) {
+  return (
+    <div style={{ flex: 'none' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 5 }}>
+        <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>iOS 签名</span>
+        <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>临近到期</span>
+      </div>
+      <div style={{ fontFamily: LF.serif, fontSize: compact ? 14.5 : 15, fontWeight: 600, color: LT.red, letterSpacing: '.02em' }}>
+        剩余 8 天 6 小时
+      </div>
+      <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginTop: 3 }}>
+        到期 12-13 02:18
+      </div>
+      <div style={{ height: 1, background: LT.hair, marginTop: 9, position: 'relative' }}>
+        <div style={{ position: 'absolute', left: 0, top: -0.5, height: 2, width: '18%', background: LT.red }} />
+      </div>
+      {hideEnd ? null : (
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, fontFamily: LF.sans, fontSize: 12, color: LT.ink3, opacity: .9 }}>
+          <span>已签 12-05</span>
+          <span>余 8 天</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LDrawerContent({ active, onNavigate, compact = false, showSignature = true, boardMode = false }) {
+  const pad = compact ? 18 : 20;
+  const padBottom = boardMode ? 14 : pad;
+  return (
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', padding: pad, paddingBottom: padBottom, background: LT.paperLift }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flex: 'none' }}>
+        <span style={{ fontFamily: LF.serif, fontSize: 12, letterSpacing: '.05em', color: LT.ink3 }}>Grid Strategy</span>
+        <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>本机 / 本地</span>
+      </div>
+      <div style={{ fontFamily: LF.serif, fontSize: compact ? 22 : 24, fontWeight: 600, marginTop: compact ? 7 : 10, marginBottom: compact ? 10 : 16 }}>目录</div>
+      <LRule color={LT.ink} weight={1.5} />
+      <div style={{ flex: 'none' }}>
+        {LDrawerEntries.map((e) => {
+          const isActive = active === e.key;
+          return (
+            <button key={e.key} data-qa={'drawer-entry-' + e.key} onClick={() => onNavigate(e.key)}
+              className="lp-btn lp-btn-line"
+              style={{
+                width: '100%', height: compact ? 38 : 49, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                gap: 10, padding: '0 4px 0 0', background: 'transparent',
+                borderBottom: '1px solid ' + LT.hairSoft, textAlign: 'left',
+              }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <div style={{ width: isActive ? 10 : 4, height: 2, background: isActive ? LT.ink : LT.hairSoft, flex: 'none' }} />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontFamily: LF.serif, fontSize: compact ? 14 : 15, fontWeight: isActive ? 600 : 500, color: isActive ? LT.ink : LT.ink2, whiteSpace: 'nowrap' }}>{e.title}</div>
+                  <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginTop: 2 }}>{e.note}</div>
+                </div>
+              </div>
+              <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, flex: 'none' }}>{e.folio}</div>
+            </button>
+          );
+        })}
+      </div>
+      {boardMode ? null : (
+        <div style={{ marginTop: compact ? 8 : 12, flex: 'none' }}>
+          <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginBottom: 4 }}>在册</div>
+          <button data-qa="drawer-entry-watch" onClick={() => onNavigate('watch')} className="lp-btn lp-btn-line"
+            style={{
+              width: '100%', height: compact ? 34 : 38, display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+              paddingLeft: 16, paddingRight: 4, borderBottom: '1px solid ' + LT.hairSoft,
+              color: active === 'watch' ? LT.ink : LT.ink2, background: 'transparent',
+            }}>
+            <span style={{ fontFamily: LF.serif, fontSize: compact ? 13 : 13.5 }}>次日观察（复核单）</span>
+            <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>4 只 / 33</span>
+          </button>
+        </div>
+      )}
+      <div style={{ flex: 1, minHeight: compact ? 14 : 40 }} />
+      <div style={{ flex: 'none' }}>
+        <LRule color={LT.hair} />
+        <div style={{ fontFamily: LF.sans, fontSize: 12, lineHeight: 1.6, color: LT.ink3, padding: '12px 0 14px' }}>
+          本地数据 / 无账户 / 不交易
+        </div>
+        {showSignature ? <LSignature compact={compact} hideEnd={boardMode} /> : null}
+        {boardMode ? null : (
+          <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginTop: compact ? 12 : 15, opacity: .85 }}>
+            Grid Strategy 1.0.0+1
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function LDrawer({ active, onClose, onNavigate }) {
+  return (
+    <div style={{ position: 'absolute', inset: 0, zIndex: 44, pointerEvents: 'none' }}>
+      <div data-qa="drawer-mask" onClick={onClose} className="lp-mask-in"
+        style={{ position: 'absolute', inset: 0, background: 'rgba(38,32,25,.34)', pointerEvents: 'auto' }} />
+      <div data-qa="drawer" className="lp-drawer-in" style={{
+        position: 'absolute', left: 0, top: 0, bottom: 0, width: 300,
+        borderRight: '1px solid ' + LT.ink, boxShadow: '8px 0 0 rgba(38,32,25,.06)', pointerEvents: 'auto',
+      }}>
+        <LDrawerContent active={active} onNavigate={onNavigate} />
+      </div>
+    </div>
+  );
+}
+
+Object.assign(window, {
+  LT, LF, ledgerSharedStyles,
+  LPage, LRule, LMenuGlyph, LTopBar, LSeal, LButton, LPageFoot,
+  LToast, LMask, LModal, LSheet, LDrawerEntries, LSignature, LDrawerContent, LDrawer,
+});
+</script>
+
+<script type="text/babel">
+// ---------------------------------------------------------------
+// Data · every number below comes from product-facts.md
+// ---------------------------------------------------------------
+const SYMBOLS = {
+  '002402': { key: '002402', code: '002402', name: '和而泰', price: 14.99, pct: -3.66, prev: 15.56, open: 15.65, high: 15.93, low: 14.93, ma20: 15.45, page: 12, time: '12-04 15:00', holdings: true, hasBase: true },
+  '600326': { key: '600326', code: '600326', name: '西藏天路', price: 5.00, pct: -4.58, prev: null, open: 5.24, high: 5.26, low: 4.98, ma20: 5.35, page: 13, time: '12-04 15:00', holdings: false, hasBase: false },
+  '002639': { key: '002639', code: '002639', name: '雪人集团', price: 12.05, pct: -8.02, prev: null, open: 12.75, high: 12.93, low: 11.97, ma20: 13.54, page: 14, time: '12-04 15:00', holdings: false, hasBase: false },
+};
+const SYM_ORDER = ['002402', '600326', '002639'];
+
+const HOLDINGS = { shares: 2200, cost: 16.38, unrealized: -3058.00, realized: 410.00, sellable: 2200, value: 32978.00 };
+
+const TRADES = [
+  { date: '11-28', time: '14:52', side: '买入', qty: '500 股', price: '15.80' },
+  { date: '11-20', time: '10:18', side: '卖出', qty: '500 股', price: '17.20', note: '已实现 +410.00' },
+  { date: '11-12', time: '14:03', side: '买入', qty: '1,000 股', price: '16.05' },
+];
+const SNAPSHOTS = [
+  { id: '11-28', time: '15:08', price: '15.82', ma20: '15.60', shares: '2,200', cost: '16.38', base: 15.80 },
+  { id: '11-27', time: '15:06', price: '16.10', ma20: '15.72', shares: '2,200', cost: '16.38', base: 16.10 },
+  { id: '11-26', time: '14:58', price: '16.05', ma20: '15.80', shares: '2,200', cost: '16.38', base: 16.05 },
+];
+const LOGS = [
+  { date: '11-28', time: '14:52', text: '更新策略，基准 15.80' },
+  { date: '11-27', time: '15:10', text: '载入快照 11-27' },
+  { date: '11-26', time: '10:35', text: '重置账户' },
+];
+
+function numText(n, digits = 2, forceSign = false) {
+  if (n === null || n === undefined || !isFinite(Number(n))) return '—';
+  const v = Number(n);
+  const abs = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const sign = v < 0 ? '−' : (v > 0 && forceSign ? '+' : '');
+  return sign + abs;
+}
+function priceText(n) { return isFinite(Number(n)) ? Number(n).toFixed(2) : '—'; }
+function pctText(n, digits = 2) {
+  if (n === null || n === undefined || !isFinite(Number(n))) return '—';
+  const v = Number(n);
+  return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(digits) + '%';
+}
+function plainNum(v) {
+  const s = String(v).replace(/,/g, '').trim();
+  if (!s) return NaN;
+  const n = Number(s);
+  return isFinite(n) ? n : NaN;
+}
+function devText(sym) {
+  if (sym.key === '002402') return '−3.0%';
+  return pctText((sym.price / sym.ma20 - 1) * 100, 1);
+}
+
+function buildTiers(base) {
+  const labels = ['+6%', '+4%', '+2%', '基准', '−2%', '−4%', '−6%'];
+  const sides = ['卖', '卖', '卖', '', '买', '买', '买'];
+  const raw = [base * 1.06, base * 1.04, base * 1.02, base, base * 0.98, base * 0.96, base * 0.94];
+  return raw.map((v, i) => ({
+    label: labels[i],
+    side: sides[i],
+    price: Math.round(v * 100) / 100,
+    base: i === 3,
+    buy: i > 3,
+    sell: i < 3,
+  }));
+}
+
+const SEAL_KINDS = {
+  pause: { chars: ['暂', '缓', '加', '仓'] },
+  updated: { chars: ['基', '准', '更', '新'] },
+  built: { chars: ['基', '准', '已', '立'] },
+  loaded: { chars: ['快', '照', '载', '入'] },
+};
+
+// ---------------------------------------------------------------
+// Grid page · one ledger page
+// ---------------------------------------------------------------
+function QuoteBlock({ sym }) {
+  const down = sym.pct < 0;
+  return (
+    <div style={{ padding: '7px 0 0', flex: 'none' }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 9, minWidth: 0 }}>
+          <span style={{ fontFamily: LF.mono, fontSize: 34, lineHeight: 1, fontWeight: 500, letterSpacing: '-.02em', color: LT.ink }}>{priceText(sym.price)}</span>
+          <span style={{ fontFamily: LF.mono, fontSize: 15, color: down ? LT.green : LT.ink, whiteSpace: 'nowrap' }}>{pctText(sym.pct)}</span>
+        </div>
+        <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, whiteSpace: 'nowrap' }}>收盘价</span>
+      </div>
+      <div className="lp-footnote" style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginTop: 5 }}>
+        <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, whiteSpace: 'nowrap' }}>
+          {sym.prev !== null ? '昨收 ' + priceText(sym.prev) : '今开 ' + priceText(sym.open)} ／ 高 {priceText(sym.high)} ／ 低 {priceText(sym.low)}
+        </span>
+        <span style={{ fontFamily: LF.sans, fontSize: 12, color: down ? LT.green : LT.ink3, whiteSpace: 'nowrap' }}>{down ? '较昨收下跌' : '较昨收上涨'}</span>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginTop: 5 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+          <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>MA20</span>
+          <span style={{ fontFamily: LF.mono, fontSize: 15, color: LT.ink }}>{priceText(sym.ma20)}</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+          <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>偏离</span>
+          <span style={{ fontFamily: LF.mono, fontSize: 15, color: LT.green }}>{devText(sym)}</span>
+          <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>低于均线</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PriceMarker({ sym, note, height = 24 }) {
+  return (
+    <div style={{ height, display: 'flex', alignItems: 'center', gap: 0, flex: 'none', overflow: 'hidden' }}>
+      <div style={{ flex: 1, minWidth: 18, height: 1, background: LT.green, opacity: .8, position: 'relative' }}>
+        <span style={{ position: 'absolute', left: 0, top: -2.5, width: 6, height: 6, background: LT.green }} />
+      </div>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flex: 'none', background: LT.paper, paddingLeft: 7 }}>
+        <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.green }}>现价</span>
+        <span style={{ fontFamily: LF.mono, fontSize: 15, color: LT.green }}>{priceText(sym.price)}</span>
+        <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.green }}>{note}</span>
+      </div>
+    </div>
+  );
+}
+
+function TierTable({ sym, base, mark }) {
+  const rows = buildTiers(base);
+  const price = sym.price;
+  const aboveCount = rows.filter((r) => r.price >= price - 1e-9).length;
+  const markerPos = Math.max(0, Math.min(rows.length, aboveCount));
+  const triggered = rows.filter((r) => r.buy && price <= r.price + 1e-9);
+  const shares = triggered.length * 500;
+  const cash = triggered.length * 500 * price;
+
+  const markerPrev = rows[markerPos - 1] ? rows[markerPos - 1].label : null;
+  const markerNext = rows[markerPos] ? rows[markerPos].label : null;
+  const markerNote = Math.abs(price - base) < 0.0001
+    ? '就在基准'
+    : (markerPrev && markerNext ? '在 ' + markerPrev + ' 与 ' + markerNext + ' 之间' : (markerNext ? '在 ' + markerNext + ' 之上' : '在 ' + (markerPrev || '—') + ' 之下'));
+  const statusOf = (r) => {
+    if (r.base) return mark && mark.label ? mark.label : '—';
+    if (r.sell) return price < r.price ? '在价上' : '—';
+    if (r.buy) return price <= r.price + 1e-9 ? '已触发' : '未到';
+    return '';
+  };
+  const rowNode = (r, i) => {
+    const trig = r.buy && price <= r.price + 1e-9;
+    return (
+      <div key={'tier-' + i} style={{
+        display: 'grid', gridTemplateColumns: '46px 1fr 60px 54px', alignItems: 'center', height: 25,
+        borderTop: r.base ? '1.5px solid ' + LT.ink : 'none',
+        borderBottom: r.base ? '1px solid ' + LT.ink : '1px solid ' + LT.hairSoft,
+        background: trig ? 'rgba(94,123,104,.075)' : 'transparent',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontFamily: LF.sans, fontSize: 12, color: r.buy ? LT.jadeInk : LT.ink3, paddingLeft: 1 }}>
+          {trig ? <span style={{ width: 5, height: 5, background: LT.jadeInk, display: 'inline-block', flex: 'none' }} /> : null}
+          <span>{r.label}</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'flex-end', gap: 8, paddingRight: 12 }}>
+          {r.side ? <span style={{ fontFamily: LF.serif, fontSize: 12, color: r.buy ? LT.jadeInk : LT.ink3 }}>{r.side}</span> : null}
+          <span style={{ fontFamily: LF.mono, fontSize: 18, fontWeight: r.base ? 600 : 500, color: LT.ink }}>{priceText(r.price)}</span>
+        </div>
+        <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, textAlign: 'right' }}>500 股</div>
+        <div style={{
+          fontFamily: LF.sans, fontSize: 12, textAlign: 'right',
+          color: trig ? LT.jadeInk : (r.base ? LT.ink2 : LT.ink3),
+          fontWeight: trig ? 500 : 400,
+        }}>{statusOf(r)}</div>
+      </div>
+    );
+  };
+
+  return (
+    <div style={{ flex: 'none', marginTop: 12 }}>
+      <div style={{ height: 1.5, background: LT.ink }} />
+      <div style={{ height: 3 }} />
+      <div style={{ height: 1, background: LT.hairMid }} />
+      <div style={{
+        display: 'grid', gridTemplateColumns: '46px 1fr 60px 54px', alignItems: 'center', height: 18,
+        fontFamily: LF.sans, fontSize: 12, color: LT.ink3,
+      }}>
+        <span>档位</span>
+        <span style={{ textAlign: 'right', paddingRight: 12 }}>价格</span>
+        <span style={{ textAlign: 'right' }}>股数</span>
+        <span style={{ textAlign: 'right' }}>记录</span>
+      </div>
+      {rows.map((r, i) => (
+        <React.Fragment key={'frag-' + i}>
+          {markerPos === i ? <PriceMarker sym={sym} note={markerNote} /> : null}
+          {rowNode(r, i)}
+          {markerPos === rows.length && i === rows.length - 1 ? <PriceMarker sym={sym} note={markerNote} /> : null}
+        </React.Fragment>
+      ))}
+      <div style={{ height: 1, background: LT.hairMid, marginTop: 0 }} />
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 6, alignItems: 'baseline' }}>
+        <span style={{ fontFamily: LF.serif, fontSize: 13, lineHeight: 1.5, color: LT.ink2 }}>
+          六档等距 ±2%，每档 500 股。
+        </span>
+        <span style={{ fontFamily: LF.serif, fontSize: 13, lineHeight: 1.5, color: LT.ink3, textAlign: 'right' }}>
+          {triggered.length > 0 ? '已触发 ' + triggered.length + ' 档' : '本轮无触发'}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function HoldingsBlock({ mark, sym }) {
+  const rows = [
+    { label: '持股', value: numText(HOLDINGS.shares, 0), suffix: '股' },
+    { label: '成本', value: priceText(HOLDINGS.cost), suffix: '元' },
+    { label: '未实现', value: numText(HOLDINGS.unrealized), color: LT.green },
+    { label: '已实现', value: numText(HOLDINGS.realized, 2, true), color: LT.ink },
+  ];
+  const seal = mark ? SEAL_KINDS[mark.kind] : null;
+  const sealCap = mark
+    ? (mark.kind === 'pause' ? '低于 MA20 ' + priceText(sym.ma20) : mark.kind === 'loaded' ? '基准 ' + priceText(mark.snapshotBase) : mark.kind === 'built' ? '以 ' + priceText(mark.base) + ' 立基' : '新基准 ' + priceText(mark.base))
+    : null;
+  return (
+    <div style={{ flex: 'none', marginTop: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingBottom: 5 }}>
+        <span style={{ fontFamily: LF.serif, fontSize: 14, fontWeight: 600, color: LT.ink }}>持仓摘要</span>
+        <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>可卖 {numText(HOLDINGS.sellable, 0)} 股</span>
+      </div>
+      <LRule color={LT.hair} />
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          {rows.map((r) => (
+            <div key={r.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', height: 23, borderBottom: '1px solid ' + LT.hairSoft }}>
+              <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>{r.label}</span>
+              <span style={{ fontFamily: LF.mono, fontSize: 15, color: r.color || LT.ink, whiteSpace: 'nowrap' }}>
+                {r.value}<span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginLeft: 4 }}>{r.suffix || ''}</span>
+              </span>
+            </div>
+          ))}
+        </div>
+        {seal ? (
+          <div style={{ width: 76, flex: 'none', display: 'flex', justifyContent: 'flex-end', paddingTop: 2 }}>
+            <LSeal key={mark.nonce || 0} size={66} chars={seal.chars} rotate={-4.5} animate={!!mark.animate} fid={'phone-' + (mark.nonce || 0)} caption={sealCap} />
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function VerdictBlock({ sym, base, triggeredCount, cash, mark }) {
+  const updated = mark && mark.kind !== 'pause';
+  return (
+    <div style={{ flex: 'none', marginTop: 12, borderTop: '1px solid ' + LT.hair, paddingTop: 7 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+        <span className="lp-footnote" style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>
+          网格触发{triggeredCount > 0 ? ' ' + triggeredCount + ' 档 / ' + numText(triggeredCount * 500, 0) + ' 股 / 约 ¥' + numText(cash, 0) : ' 无新增'}
+        </span>
+        <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>MA20 压制</span>
+      </div>
+      <div style={{ fontFamily: LF.serif, fontSize: 15.5, lineHeight: 1.5, fontWeight: 600, color: LT.ink, marginTop: 5 }}>
+        现价低于 MA20 {priceText(sym.ma20)}，暂缓加仓。
+      </div>
+      <div style={{ fontFamily: LF.serif, fontSize: 13, lineHeight: 1.55, color: LT.ink2, marginTop: 3 }}>
+        {triggeredCount > 0
+          ? '两档买入已触发，只作记录；均线在上，规则不让加仓。'
+          : '本轮没有新增触发；现价正好落在基准，六档重新排过。'}
+      </div>
+      {updated ? (
+        <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginTop: 4 }}>
+          {mark.kind === 'loaded' ? '这一页已载入 ' + mark.label + ' 的基准。' : '这一页已按 ' + mark.label + ' 收盘价更新。'}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function EmptyGrid({ sym, onUpdate }) {
+  return (
+    <div style={{ flex: 'none', marginTop: 12 }}>
+      <div style={{ height: 1.5, background: LT.ink }} />
+      <div style={{ height: 3 }} />
+      <div style={{ height: 1, background: LT.hairMid }} />
+      <div style={{ padding: '22px 0 8px', display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontFamily: LF.serif, fontSize: 19, fontWeight: 600, color: LT.ink }}>尚未建立网格基准</div>
+          <div style={{ fontFamily: LF.serif, fontSize: 14, lineHeight: 1.75, color: LT.ink2, marginTop: 8 }}>
+            这一页只有行情。以最新价 {priceText(sym.price)} 建立基准后，上下六档才会排出来；没有基准时不画网格。
+          </div>
+          <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginTop: 8, lineHeight: 1.6 }}>
+            本标的没有持仓行。个人账本只记 002402。
+          </div>
+        </div>
+        <div style={{ width: 66, flex: 'none', display: 'flex', justifyContent: 'flex-end', paddingTop: 3 }}>
+          <div style={{
+            width: 62, height: 62, border: '1px solid ' + LT.hairMid, transform: 'rotate(2deg)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            color: LT.ink3, fontFamily: LF.serif, fontSize: 13, letterSpacing: '.08em',
+            opacity: .8,
+          }}>未建</div>
+        </div>
+      </div>
+      <div style={{ borderTop: '1px solid ' + LT.hairSoft, paddingTop: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+          <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>无六档 / 无持仓 / 无成交</span>
+          <button data-qa="grid-build-inline" onClick={onUpdate} className="lp-btn lp-btn-quiet"
+            style={{ fontFamily: LF.serif, fontSize: 14, color: LT.ink, textDecoration: 'underline', textUnderlineOffset: 4 }}>更新这一页</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NoHoldingsBlock({ mark, sym }) {
+  const seal = mark && mark.kind ? SEAL_KINDS[mark.kind] : null;
+  return (
+    <div style={{ flex: 'none', marginTop: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingBottom: 5 }}>
+        <span style={{ fontFamily: LF.serif, fontSize: 14, fontWeight: 600, color: LT.ink }}>持仓摘要</span>
+        <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>无持仓行</span>
+      </div>
+      <LRule color={LT.hair} />
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+        <div style={{ flex: 1, paddingTop: 9 }}>
+          <div style={{ fontFamily: LF.serif, fontSize: 14, lineHeight: 1.7, color: LT.ink2 }}>
+            本页不持有 {sym.name}。网格基准只记规则，不会虚构持仓、成本或盈亏。
+          </div>
+          <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginTop: 7, lineHeight: 1.6 }}>
+            可卖 0 股 / 成交 0 条
+          </div>
+        </div>
+        {seal ? (
+          <div style={{ width: 76, flex: 'none', display: 'flex', justifyContent: 'flex-end', paddingTop: 7 }}>
+            <LSeal key={mark.nonce || 0} size={66} chars={seal.chars} rotate={-4.5} animate={!!mark.animate} fid={'phone-' + (mark.nonce || 0)} caption={'基准 ' + priceText(mark.base)} />
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function GridPage({ symbolKey, base, mark, onSymbol, onSetBase, notify, onClock, onMenu }) {
+  const sym = SYMBOLS[symbolKey];
+  const [sheet, setSheet] = React.useState(false);
+  const [tab, setTab] = React.useState('trades');
+  const [updateOpen, setUpdateOpen] = React.useState(false);
+  const [loadIndex, setLoadIndex] = React.useState(null);
+  const [lastRefresh, setLastRefresh] = React.useState(null);
+
+  const rows = base !== null && base !== undefined ? buildTiers(base) : [];
+  const buyRows = rows.filter((r) => r.buy);
+  const triggered = buyRows.filter((r) => sym.price <= r.price + 1e-9);
+  const triggeredCount = triggered.length;
+  const cash = triggeredCount * 500 * sym.price;
+  const seal = mark && mark.kind ? SEAL_KINDS[mark.kind] : null;
+
+  function switchSymbol(k) {
+    setUpdateOpen(false);
+    setSheet(false);
+    setLoadIndex(null);
+    onSymbol(k);
+  }
+  function refresh() {
+    setLastRefresh('15:22');
+    onClock('15:22');
+    notify('行情已刷新 15:22 / 数据仍是 12-04 15:00 收盘');
+  }
+  function openUpdate() { setUpdateOpen(true); }
+  function confirmUpdate() {
+    const nextBase = sym.price;
+    onSetBase(symbolKey, nextBase, base === null || base === undefined ? 'built' : 'updated', '12-04');
+    setUpdateOpen(false);
+    notify((base === null || base === undefined ? '已建立基准 ' : '这一页已更新 / 新基准 ') + priceText(nextBase));
+  }
+  function openLoad(i) { setLoadIndex(i); }
+  function confirmLoad() {
+    const s = SNAPSHOTS[loadIndex];
+    if (!s) return;
+    onSetBase(symbolKey, s.base, 'loaded', s.id, s.base);
+    setLoadIndex(null);
+    setSheet(false);
+    notify('已载入 ' + s.id + ' 快照 / 基准 ' + priceText(s.base));
+  }
+
+  const newTiers = buildTiers(sym.price);
+
+  return (
+    <LPage dataPage="grid">
+      <div style={{ padding: '6px 22px 0', flex: 'none' }}>
+        <LTopBar onMenu={() => onMenu && onMenu()} right={
+          sym.holdings ? (
+            <button data-qa="grid-refresh" onClick={refresh} className="lp-btn lp-btn-quiet"
+              style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink2, padding: '4px 0', display: 'inline-flex', gap: 5, alignItems: 'baseline' }}>
+              <span>刷新</span>
+              {lastRefresh ? <span style={{ fontFamily: LF.mono, fontSize: 12, color: LT.ink3 }}>{lastRefresh}</span> : null}
+            </button>
+          ) : (
+            <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>12-04</span>
+          )
+        } />
+      </div>
+
+      <div style={{ padding: '0 22px', flex: 'none' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6, borderBottom: '1px solid ' + LT.hairMid, paddingBottom: 5 }}>
+          <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>{sym.name} {sym.code}</span>
+          <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>{sym.time}</span>
+          <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>第 {sym.page} 页</span>
+        </div>
+        <div style={{ display: 'flex', height: 38, marginTop: 1 }}>
+          {SYM_ORDER.map((k, idx) => {
+            const s = SYMBOLS[k];
+            const active = k === symbolKey;
+            return (
+              <button key={k} data-qa={'grid-sym-' + k} onClick={() => switchSymbol(k)} className="lp-btn"
+                style={{
+                  flex: 1, minWidth: 0, textAlign: 'left', padding: '3px 8px 2px 0',
+                  background: 'transparent', borderBottom: '2px solid ' + (active ? LT.ink : LT.hairSoft),
+                  borderRight: idx < 2 ? '1px solid ' + LT.hairSoft : 'none',
+                  position: 'relative',
+                }}>
+                <div style={{ fontFamily: LF.serif, fontSize: 13.5, lineHeight: '16px', fontWeight: active ? 600 : 400, color: active ? LT.ink : LT.ink3, whiteSpace: 'nowrap' }}>{s.name}</div>
+                <div style={{ fontFamily: LF.sans, fontSize: 12, lineHeight: '14px', color: active ? LT.ink2 : LT.ink3, marginTop: 1 }}>{s.code}</div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="lp-scroll" style={{ flex: 1, overflowY: 'auto', padding: '0 22px 0', minHeight: 0 }}>
+        <QuoteBlock sym={sym} />
+        {base !== null && base !== undefined ? (
+          <React.Fragment>
+            <TierTable sym={sym} base={base} mark={mark} />
+            <VerdictBlock sym={sym} base={base} triggeredCount={triggeredCount} cash={cash} mark={mark} />
+            {sym.holdings ? <HoldingsBlock mark={mark} sym={sym} /> : <NoHoldingsBlock mark={mark} sym={sym} />}
+            {symbolKey !== '002402' ? (
+              <div style={{ fontFamily: LF.sans, fontSize: 12, lineHeight: 1.6, color: LT.ink3, marginTop: 8 }}>
+                本标的没有持仓行；网格只作规则记录，不写账户。
+              </div>
+            ) : null}
+          </React.Fragment>
+        ) : (
+          <EmptyGrid sym={sym} onUpdate={openUpdate} />
+        )}
+        <div style={{ height: 8 }} />
+      </div>
+
+      <LPageFoot left={'规则提示，不构成投资建议。'} right={'第 ' + sym.page + ' 页'}>
+        <div style={{ display: 'flex', gap: 10 }}>
+          <LButton dataQa="grid-update" variant="primary" onClick={openUpdate} style={{ flex: 1 }}>
+            {base !== null && base !== undefined ? '更新这一页' : '建立基准'}
+          </LButton>
+          {symbolKey === '002402' ? (
+            <LButton dataQa="grid-records" onClick={() => { setSheet(true); setTab('trades'); }} style={{ width: 148, flex: 'none' }}>
+              记录与快照
+            </LButton>
+          ) : (
+            <LButton dataQa="grid-records" disabled style={{ width: 148, flex: 'none' }}>
+              本标的无记录
+            </LButton>
+          )}
+        </div>
+      </LPageFoot>
+
+      {updateOpen ? (
+        <LModal title={base === null || base === undefined ? '建立这一页的基准' : '更新这一页'} kicker={sym.name + ' ' + sym.code + ' / 12-04 收盘'} onClose={() => setUpdateOpen(false)}>
+          <div style={{ fontFamily: LF.serif, fontSize: 14, lineHeight: 1.8, color: LT.ink2, padding: '10px 0 4px' }}>
+            以最新价 <span style={{ fontFamily: LF.mono, color: LT.ink }}>{priceText(sym.price)}</span> 作为新基准，重排上下各三档；旧基准 <span style={{ fontFamily: LF.mono }}>{base === null || base === undefined ? '—' : priceText(base)}</span> 不再用于这一页。
+          </div>
+          <div style={{ borderTop: '1px solid ' + LT.hair, marginTop: 6 }}>
+            {newTiers.map((r, i) => (
+              <div key={'preview-' + i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', height: 27, borderBottom: '1px solid ' + LT.hairSoft }}>
+                <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>{r.label} {r.side}</span>
+                <span style={{ fontFamily: LF.mono, fontSize: 15, color: LT.ink }}>{priceText(r.price)}</span>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 9, marginTop: 14 }}>
+            <LButton onClick={() => setUpdateOpen(false)} style={{ flex: 1 }}>先不动</LButton>
+            <LButton dataQa="update-confirm" variant="primary" onClick={confirmUpdate} style={{ flex: 1 }}>盖下新基准</LButton>
+          </div>
+        </LModal>
+      ) : null}
+
+      {sheet ? (
+        <LSheet title="记录与快照" kicker={sym.name + ' ' + sym.code + ' / 本地账本'} height={474} onClose={() => setSheet(false)}>
+          <div style={{ padding: '8px 20px 0', display: 'flex', gap: 18, borderBottom: '1px solid ' + LT.hairMid }}>
+            {[
+              { k: 'trades', t: '成交', n: 3 },
+              { k: 'snapshots', t: '快照', n: 3 },
+              { k: 'logs', t: '日志', n: 3 },
+            ].map((x) => (
+              <button key={x.k} data-qa={'record-tab-' + x.k} onClick={() => setTab(x.k)} className="lp-btn"
+                style={{
+                  padding: '8px 0 8px', background: 'transparent',
+                  borderBottom: '2px solid ' + (tab === x.k ? LT.ink : 'transparent'),
+                  marginBottom: -1,
+                  fontFamily: LF.serif, fontSize: 14, color: tab === x.k ? LT.ink : LT.ink3,
+                }}>
+                {x.t}<span style={{ fontFamily: LF.sans, fontSize: 12, marginLeft: 5, color: LT.ink3 }}>{x.n}</span>
+              </button>
+            ))}
+          </div>
+          <div className="lp-scroll" style={{ flex: 1, overflowY: 'auto', padding: '4px 20px 0' }}>
+            {tab === 'trades' ? TRADES.map((r, i) => (
+              <div key={'trade-' + i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, padding: '11px 0 10px', borderBottom: '1px solid ' + LT.hairSoft }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>{r.date} {r.time}</div>
+                  <div style={{ fontFamily: LF.serif, fontSize: 15, color: LT.ink, marginTop: 3 }}>{r.side} {r.qty}</div>
+                  {r.note ? <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginTop: 2 }}>{r.note}</div> : null}
+                </div>
+                <div style={{ textAlign: 'right', flex: 'none' }}>
+                  <div style={{ fontFamily: LF.mono, fontSize: 15, color: LT.ink }}>@{r.price}</div>
+                  <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginTop: 2 }}>价格</div>
+                </div>
+              </div>
+            )) : null}
+            {tab === 'snapshots' ? SNAPSHOTS.map((s, i) => (
+              <div key={'snap-' + i} style={{ padding: '9px 0 9px', borderBottom: '1px solid ' + LT.hairSoft }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                  <span style={{ fontFamily: LF.serif, fontSize: 14, color: LT.ink }}>{s.id} <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>{s.time}</span></span>
+                  <button data-qa={'load-snapshot-' + i} onClick={() => openLoad(i)} className="lp-btn lp-btn-line"
+                    style={{ fontFamily: LF.sans, fontSize: 12, border: '1px solid ' + LT.hair, padding: '5px 9px', color: LT.ink2 }}>载入</button>
+                </div>
+                <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginTop: 5, lineHeight: 1.6 }}>
+                  现价 {s.price} / MA20 {s.ma20} / 持仓 {s.shares} / 成本 {s.cost} / 基准 <span style={{ fontFamily: LF.mono, fontSize: 12 }}>{priceText(s.base)}</span>
+                </div>
+              </div>
+            )) : null}
+            {tab === 'logs' ? LOGS.map((l, i) => (
+              <div key={'log-' + i} style={{ display: 'flex', gap: 12, alignItems: 'baseline', padding: '13px 0', borderBottom: '1px solid ' + LT.hairSoft }}>
+                <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, width: 92, flex: 'none' }}>{l.date} {l.time}</span>
+                <span style={{ fontFamily: LF.serif, fontSize: 14, color: LT.ink }}>{l.text}</span>
+              </div>
+            )) : null}
+          </div>
+          <div style={{ padding: '9px 20px 14px', borderTop: '1px solid ' + LT.hairSoft, fontFamily: LF.sans, fontSize: 12, lineHeight: 1.6, color: LT.ink3 }}>
+            快照载入会覆盖这一页的基准与六档。成交只保留最近一百条，页面只列最近三条。
+          </div>
+        </LSheet>
+      ) : null}
+
+      {loadIndex !== null ? (
+        <LModal title="载入快照" kicker={SNAPSHOTS[loadIndex].id + ' / 15:06 收盘后'} onClose={() => setLoadIndex(null)}>
+          <div style={{ fontFamily: LF.serif, fontSize: 14, lineHeight: 1.8, color: LT.ink2, padding: '10px 0 6px' }}>
+            这一页当前基准是 <span style={{ fontFamily: LF.mono }}>{base === null || base === undefined ? '—' : priceText(base)}</span>。载入 {SNAPSHOTS[loadIndex].id} 的快照后，基准改为 <span style={{ fontFamily: LF.mono, color: LT.ink }}>{priceText(SNAPSHOTS[loadIndex].base)}</span>，并重排六档。
+          </div>
+          <div style={{ display: 'flex', gap: 9, marginTop: 10 }}>
+            <LButton onClick={() => setLoadIndex(null)} style={{ flex: 1 }}>先不载入</LButton>
+            <LButton dataQa="load-confirm" variant="primary" onClick={confirmLoad} style={{ flex: 1 }}>载入并重排</LButton>
+          </div>
+        </LModal>
+      ) : null}
+    </LPage>
+  );
+}
+
+Object.assign(window, {
+  SYMBOLS, SYM_ORDER, HOLDINGS, TRADES, SNAPSHOTS, LOGS,
+  numText, priceText, pctText, plainNum, devText, buildTiers, SEAL_KINDS,
+  QuoteBlock, TierTable, HoldingsBlock, NoHoldingsBlock, VerdictBlock, EmptyGrid, GridPage,
+});
+
+</script>
+
+<script type="text/babel">
+// ---------------------------------------------------------------
+// Scan page · 筛选单
+// ---------------------------------------------------------------
+const SCAN_RESULTS = [
+  { id: '000158', code: '000158', name: '常山北明', close: 24.19, pct: 8.18, turnover: '32.39%', ratio: '6.55×', cap: '384.78 亿', ma5: 20.43, ma10: 17.11, ma20: 14.41, high20: 24.19, low20: 11.00, gain20: 117.7, status: 'candidate', statusLong: '次日候选', reason: '放量上涨', open: null },
+  { id: '600839', code: '600839', name: '四川长虹', close: 8.60, pct: 9.97, turnover: '16.38%', ratio: '3.06×', cap: '396.89 亿', ma5: 7.65, ma10: 6.76, ma20: 6.00, high20: 8.60, low20: 5.03, gain20: 67.6, status: 'candidate', statusLong: '次日候选', reason: '涨停放量', open: null },
+  { id: '002131', code: '002131', name: '利欧股份', close: 4.59, pct: 4.32, turnover: '20.82%', ratio: '3.54×', cap: '268.74 亿', ma5: 4.19, ma10: 3.95, ma20: 3.98, high20: 4.59, low20: 3.51, gain20: 7.7, status: 'candidate', statusLong: '次日候选', reason: '低位平台突破', open: null },
+  { id: '002261', code: '002261', name: '拓维信息', close: 32.36, pct: 4.79, turnover: '31.15%', ratio: '3.86×', cap: '370.88 亿', ma5: 29.44, ma10: 25.02, ma20: 23.56, high20: 32.36, low20: 19.05, gain20: 48.7, status: 'candidate', statusLong: '次日候选', reason: '上涨途中整理后放量', open: null },
+  { id: '300339', code: '300339', name: '润和软件', close: 42.40, pct: 0.95, turnover: '17.65%', ratio: '3.20×', cap: '329.74 亿', ma5: 41.94, ma10: 35.86, ma20: 33.11, high20: 43.96, low20: 27.84, gain20: 35.8, status: 'fail', statusLong: '未通过 / 高位放量滞涨', reason: '高位放量滞涨', open: null },
+  { id: '002639', code: '002639', name: '雪人集团', close: 12.05, pct: -8.02, turnover: '11.28%', ratio: '0.77×', cap: '79.55 亿', ma5: 12.70, ma10: 12.50, ma20: 13.54, high20: null, low20: null, gain20: -16.9, status: 'fail', statusLong: '未通过 / 下跌趋势', reason: '下跌趋势', open: 12.75 },
+];
+
+function scanChecks(r) {
+  const isCand = r.status === 'candidate';
+  const closeHigh = r.high20 !== null ? ((r.close / r.high20 - 1) * 100) : null;
+  const checks = [
+    { label: '量比 ≥ 1.5×', value: r.ratio, ok: parseFloat(r.ratio) >= 1.5, mono: true },
+    { label: '收盘 ≥ 开盘', value: r.open !== null ? r.close.toFixed(2) + ' / ' + r.open.toFixed(2) : '日 K 已核验', ok: r.open !== null ? r.close >= r.open : true, mono: r.open !== null },
+    { label: '收盘 ≥ MA5', value: r.close.toFixed(2) + ' / ' + r.ma5.toFixed(2), ok: r.close >= r.ma5, mono: true },
+    { label: '非下跌趋势', value: r.close.toFixed(2) + ' / MA20 ' + r.ma20.toFixed(2), ok: r.close >= r.ma20, mono: true },
+    { label: '非高位滞涨', value: r.status === 'fail' && r.reason === '高位放量滞涨' ? '高位滞涨' : (r.gain20 < 0 ? '不在高位' : '未滞涨'), ok: !(r.status === 'fail' && r.reason === '高位放量滞涨'), mono: false },
+  ];
+  return checks;
+}
+
+function ScanCell({ label, value, children }) {
+  return (
+    <div style={{ flex: 1, padding: '8px 7px 7px', borderRight: '1px solid ' + LT.hairSoft, position: 'relative' }}>
+      <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, whiteSpace: 'nowrap' }}>{label}</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 4 }}>
+        <div style={{ fontFamily: LF.mono, fontSize: 20, lineHeight: 1.2, color: LT.ink, fontFeatureSettings: '"tnum"' }}>{value}</div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function RedCircle({ children }) {
+  return (
+    <div style={{ position: 'relative', display: 'inline-block', lineHeight: 1 }}>
+      <span style={{ position: 'relative', zIndex: 1 }}>{children}</span>
+      <svg width="34" height="31" viewBox="0 0 34 31" aria-hidden="true" style={{ position: 'absolute', left: -6, top: -5, zIndex: 2, transform: 'rotate(-5deg)' }}>
+        <path d="M7 16 C6 7, 14 3, 21 3 C29 3, 32 9, 31 16 C30 26, 21 28, 12 26 C5 24, 6 20, 7 16"
+          fill="none" stroke={LT.red} strokeWidth="1.9" strokeLinecap="round" />
+      </svg>
+    </div>
+  );
+}
+
+function ScanPage({ params, onParams, joined, onJoin, onBatch, notify, onClock, onMenu }) {
+  const [adjust, setAdjust] = React.useState(false);
+  const [draft, setDraft] = React.useState(params);
+  const [detail, setDetail] = React.useState(null);
+  const [scanAt, setScanAt] = React.useState('12-04 15:20');
+  const [scanning, setScanning] = React.useState(false);
+  const [scanPct, setScanPct] = React.useState(0);
+  const timers = React.useRef([]);
+  const candidates = SCAN_RESULTS.filter((r) => r.status === 'candidate');
+  const joinedAll = candidates.every((r) => joined.includes(r.id));
+
+  React.useEffect(() => () => { timers.current.forEach((t) => clearTimeout(t)); }, []);
+
+  function openAdjust() { setDraft({ ...params }); setAdjust(true); }
+  function applyParams() { onParams(draft); setAdjust(false); notify('门槛已改 / 重新扫描后生效'); }
+  function rescan() {
+    if (scanning) return;
+    setScanning(true);
+    setScanPct(0);
+    timers.current.push(setTimeout(() => setScanPct(100), 40));
+    timers.current.push(setTimeout(() => {
+      setScanning(false);
+      setScanPct(0);
+      setScanAt('12-04 15:21');
+      onClock('15:21');
+      notify('已按 12-04 收盘重扫 / 5,428 只中核验 24 只');
+    }, 1280));
+  }
+  function joinOne(r) {
+    if (!joined.includes(r.id)) onJoin(r.id, r.name);
+  }
+  const detailItem = detail ? SCAN_RESULTS.find((r) => r.id === detail) : null;
+  const detailJoined = detailItem ? joined.includes(detailItem.id) : false;
+
+  return (
+    <LPage dataPage="scan">
+      <div style={{ padding: '8px 22px 0', flex: 'none' }}>
+        <LTopBar onMenu={onMenu} right={<span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>{scanAt}</span>} />
+      </div>
+
+      <div style={{ padding: '0 22px', flex: 'none' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderBottom: '1px solid ' + LT.hairMid, paddingBottom: 5 }}>
+          <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>筛选单 / 第 28 页</span>
+          <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>收盘后核验</span>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: 8 }}>
+          <div style={{ fontFamily: LF.serif, fontSize: 21, fontWeight: 600, color: LT.ink }}>换手率选股</div>
+          <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>核验 24 / 通过 4</div>
+        </div>
+        <div className="lp-footnote" style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, lineHeight: 1.6, marginTop: 3 }}>
+          按流通市值分档，量比 ≥ {params.ratio.toFixed(1)}×，近 20 日均量倍数。
+        </div>
+      </div>
+
+      <div style={{ margin: '8px 22px 0', flex: 'none', borderTop: '1px solid ' + LT.hairMid, borderBottom: '1px solid ' + LT.hairMid }}>
+        <div style={{ display: 'flex' }}>
+          <ScanCell label="已扫描" value="5,428" />
+          <ScanCell label="换手达标" value="337" />
+          <ScanCell label="已核验" value="24" />
+          <ScanCell label="通过" value="">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <RedCircle><span style={{ fontFamily: LF.mono, fontSize: 21, color: LT.ink }}>4</span></RedCircle>
+              <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>只</span>
+            </div>
+          </ScanCell>
+        </div>
+      </div>
+      <div style={{ margin: '0 22px', height: 2, flex: 'none', background: LT.hairSoft, position: 'relative' }}>
+        <div className="lp-scanbar" style={{ width: (scanning ? scanPct : 0) + '%', height: 2, background: LT.ink }} />
+      </div>
+
+      <div className="lp-scroll" style={{ flex: 1, overflowY: 'auto', padding: '4px 22px 0', minHeight: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start' }}>
+          <div style={{ width: 86, flex: 'none', paddingRight: 10, borderRight: '1px solid ' + LT.hairMid, minHeight: 404 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', padding: '7px 0 5px' }}>
+              <span style={{ fontFamily: LF.serif, fontSize: 14, fontWeight: 600 }}>门槛</span>
+              <button data-qa="scan-adjust" onClick={openAdjust} className="lp-btn lp-btn-quiet"
+                style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink2, textDecoration: 'underline', textUnderlineOffset: 3 }}>调整</button>
+            </div>
+            <div style={{ borderTop: '1px solid ' + LT.hairSoft }}>
+              {[
+                { l: '小盘', v: params.small + '%' },
+                { l: '中盘', v: params.mid + '%' },
+                { l: '大盘', v: params.large + '%' },
+                { l: '量比', v: params.ratio.toFixed(1) + '×' },
+                { l: '核验', v: params.verify + ' 只' },
+              ].map((r) => (
+                <div key={r.l} style={{ height: 32, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderBottom: '1px solid ' + LT.hairSoft }}>
+                  <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>{r.l}</span>
+                  <span style={{ fontFamily: LF.mono, fontSize: 14.5, color: LT.ink }}>{r.v}</span>
+                </div>
+              ))}
+            </div>
+            <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, lineHeight: 1.7, marginTop: 10 }}>
+              按流通市值分档<br />核验按日 K
+            </div>
+          </div>
+
+          <div style={{ flex: 1, minWidth: 0, paddingLeft: 11 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', padding: '7px 0 5px', borderBottom: '1px solid ' + LT.hairMid }}>
+              <span style={{ fontFamily: LF.serif, fontSize: 13, color: LT.ink2 }}>六只结果</span>
+              <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>点行看五项</span>
+            </div>
+            {SCAN_RESULTS.map((r) => {
+              const isCand = r.status === 'candidate';
+              return (
+                <button key={r.id} data-qa={'scan-row-' + r.id} onClick={() => setDetail(r.id)} className="lp-btn lp-row"
+                  style={{ display: 'block', width: '100%', textAlign: 'left', background: 'transparent', borderBottom: '1px solid ' + LT.hairSoft, padding: '7px 0 6px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, minWidth: 0 }}>
+                      <span style={{ fontFamily: LF.serif, fontSize: 15, fontWeight: 500, color: LT.ink, whiteSpace: 'nowrap' }}>{r.name}</span>
+                      <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>{r.code}</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 7, flex: 'none' }}>
+                      <span style={{ fontFamily: LF.mono, fontSize: 15, color: LT.ink }}>{priceText(r.close)}</span>
+                      <span style={{ fontFamily: LF.mono, fontSize: 15, color: r.pct < 0 ? LT.green : LT.ink, width: 53, textAlign: 'right' }}>{pctText(r.pct)}</span>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6, marginTop: 3 }}>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 9, flexWrap: 'wrap' }}>
+                      <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>换手 <span style={{ fontFamily: LF.mono, fontSize: 14.5, color: LT.ink2 }}>{r.turnover}</span></span>
+                      <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>量比 <span style={{ fontFamily: LF.mono, fontSize: 14.5, color: LT.ink2 }}>{r.ratio}</span></span>
+                    </div>
+                    <span style={{ fontFamily: LF.sans, fontSize: 12, color: isCand ? LT.jadeInk : LT.ink3, flex: 'none', whiteSpace: 'nowrap' }}>
+                      {isCand ? r.statusLong : '未通过 / ' + (r.reason === '高位放量滞涨' ? '滞涨' : '下跌')}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+            <div className="lp-footnote" style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, lineHeight: 1.6, paddingTop: 7, paddingBottom: 6 }}>
+              未通过：润和软件 高位放量滞涨；雪人集团 下跌趋势。
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <LPageFoot left={'规则提示，不构成投资建议。'} right={'第 28 页'}>
+        <div style={{ display: 'flex', gap: 10 }}>
+          <LButton dataQa="scan-rescan" variant="primary" onClick={rescan} disabled={scanning} style={{ flex: 1 }}>
+            {scanning ? '重扫中' : '重新扫描'}
+          </LButton>
+          <LButton dataQa="scan-batch" onClick={() => { onBatch(); notify(joinedAll ? '这 4 只已在观察' : '4 只已加入观察'); }} disabled={joinedAll}
+            style={{ width: 158, flex: 'none' }}>
+            {joinedAll ? '4 只已在观察' : '批量加入观察'}
+          </LButton>
+        </div>
+      </LPageFoot>
+
+      {adjust ? (
+        <LModal title="调整门槛" kicker="筛选单参数 / 仅本批" onClose={() => setAdjust(false)}>
+          <div style={{ paddingTop: 6 }}>
+            {[
+              { k: 'small', label: '小盘换手', unit: '%', step: 1, min: 1, max: 30 },
+              { k: 'mid', label: '中盘换手', unit: '%', step: 1, min: 1, max: 30 },
+              { k: 'large', label: '大盘换手', unit: '%', step: 1, min: 1, max: 20 },
+              { k: 'ratio', label: '量比倍数', unit: '×', step: 0.1, min: 0.5, max: 5 },
+              { k: 'verify', label: '核验上限', unit: '只', step: 1, min: 4, max: 1000 },
+            ].map((x) => (
+              <div key={x.k} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 42, borderBottom: '1px solid ' + LT.hairSoft }}>
+                <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>{x.label}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                  <button className="lp-btn lp-btn-line" aria-label={'减少' + x.label}
+                    onClick={() => setDraft((d) => ({ ...d, [x.k]: Number((Math.max(x.min, d[x.k] - x.step)).toFixed(1)) }))}
+                    style={{ width: 26, height: 26, border: '1px solid ' + LT.hair, color: LT.ink, fontFamily: LF.sans, fontSize: 14 }}>−</button>
+                  <span style={{ width: 64, textAlign: 'right', fontFamily: LF.mono, fontSize: 15, color: LT.ink }}>{x.k === 'ratio' ? draft.ratio.toFixed(1) : draft[x.k]}{x.unit}</span>
+                  <button className="lp-btn lp-btn-line" aria-label={'增加' + x.label}
+                    onClick={() => setDraft((d) => ({ ...d, [x.k]: Number((Math.min(x.max, d[x.k] + x.step)).toFixed(1)) }))}
+                    style={{ width: 26, height: 26, border: '1px solid ' + LT.hair, color: LT.ink, fontFamily: LF.sans, fontSize: 14 }}>+</button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="lp-footnote" style={{ fontFamily: LF.serif, fontSize: 13, color: LT.ink2, lineHeight: 1.65, marginTop: 10 }}>
+            门槛改动只影响下一次重扫；这一页先保留 12-04 的结果。
+          </div>
+          <div style={{ display: 'flex', gap: 9, marginTop: 14 }}>
+            <LButton onClick={() => setAdjust(false)} style={{ flex: 1 }}>先不改</LButton>
+            <LButton dataQa="scan-apply" variant="primary" onClick={applyParams} style={{ flex: 1 }}>用这份门槛</LButton>
+          </div>
+        </LModal>
+      ) : null}
+
+      {detailItem ? (
+        <LSheet title="五项核验" kicker={detailItem.name + ' ' + detailItem.code + ' / ' + detailItem.statusLong} height={566} onClose={() => setDetail(null)}>
+          <div style={{ padding: '8px 22px 0', flex: 'none' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderBottom: '1px solid ' + LT.hairMid, paddingBottom: 7 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                <span style={{ fontFamily: LF.mono, fontSize: 22, color: LT.ink }}>{priceText(detailItem.close)}</span>
+                <span style={{ fontFamily: LF.mono, fontSize: 14, color: detailItem.pct < 0 ? LT.green : LT.ink }}>{pctText(detailItem.pct)}</span>
+              </div>
+              <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>{detailItem.reason}</span>
+            </div>
+            <div style={{ display: 'flex', gap: 14, paddingTop: 7, fontFamily: LF.sans, fontSize: 12, color: LT.ink3, flexWrap: 'wrap' }}>
+              <span>换手 <span style={{ fontFamily: LF.mono, fontSize: 14.5, color: LT.ink2 }}>{detailItem.turnover}</span></span>
+              <span>量比 <span style={{ fontFamily: LF.mono, fontSize: 14.5, color: LT.ink2 }}>{detailItem.ratio}</span></span>
+              <span>流通 <span style={{ fontFamily: LF.mono, fontSize: 14.5, color: LT.ink2 }}>{detailItem.cap}</span></span>
+            </div>
+          </div>
+          <div className="lp-scroll" style={{ flex: 1, overflowY: 'auto', padding: '10px 22px 0', minHeight: 0 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: LF.sans, fontSize: 12, color: LT.ink3, borderBottom: '1px solid ' + LT.hair }}>
+              <span style={{ paddingBottom: 5 }}>核验项</span>
+              <span style={{ paddingBottom: 5 }}>读数 / 判</span>
+            </div>
+            {scanChecks(detailItem).map((c, i) => (
+              <div key={'chk-' + i} style={{ display: 'grid', gridTemplateColumns: '1fr 132px 58px', alignItems: 'center', minHeight: 43, borderBottom: '1px solid ' + LT.hairSoft, gap: 8, padding: '5px 0' }}>
+                <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>{c.label}</div>
+                <div style={{ fontFamily: c.mono ? LF.mono : LF.sans, fontSize: c.mono ? 13.5 : 12.5, color: LT.ink, textAlign: 'right', lineHeight: 1.4 }}>{c.value}</div>
+                <div style={{ textAlign: 'right', fontFamily: LF.serif, fontSize: 12.5, color: c.ok ? LT.ink : LT.ink2, whiteSpace: 'nowrap' }}>
+                  {c.ok ? '✓ 通过' : '✗ 未过'}
+                </div>
+              </div>
+            ))}
+            <div className="lp-footnote" style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, lineHeight: 1.65, padding: '8px 0 4px' }}>
+              第 2 项的开盘价取自当日日 K，不在此复述未提供的数值。未通过不等于不能涨，只表示这一条核验没满足。
+            </div>
+          </div>
+          <div style={{ padding: '10px 22px 14px', borderTop: '1px solid ' + LT.hairSoft, flex: 'none' }}>
+            <div style={{ display: 'flex', gap: 9 }}>
+              {detailItem.status === 'candidate' ? (
+                <LButton dataQa="scan-join" variant={detailJoined ? 'line' : 'primary'} disabled={detailJoined}
+                  onClick={() => joinOne(detailItem)} style={{ flex: 1 }}>
+                  {detailJoined ? '已在观察' : '加入观察'}
+                </LButton>
+              ) : (
+                <LButton disabled style={{ flex: 1 }}>未通过，不加入观察</LButton>
+              )}
+              <LButton onClick={() => setDetail(null)} style={{ width: 92, flex: 'none' }}>合上</LButton>
+            </div>
+          </div>
+        </LSheet>
+      ) : null}
+    </LPage>
+  );
+}
+
+// ---------------------------------------------------------------
+// Watch page · 复核单
+// ---------------------------------------------------------------
+const WATCH_BASE = {
+  '000158': { id: '000158', name: '常山北明', code: '000158', price: 24.86, prev: 24.19, ma5: 20.43, ma10: 17.11, avg: 24.51, low: 24.08, rebound: 3.2, pass: true, streak: '连续 2 天', reason: '五项全过' },
+  '002131': { id: '002131', name: '利欧股份', code: '002131', price: 4.68, prev: 4.59, ma5: 4.19, ma10: 3.95, avg: 4.62, low: 4.52, rebound: 3.5, pass: true, streak: '连续 1 天', reason: '五项全过' },
+  '600839': { id: '600839', name: '四川长虹', code: '600839', price: 8.55, prev: 8.60, ma5: 7.65, ma10: 6.76, avg: 8.62, low: 8.32, rebound: 2.8, pass: false, streak: null, reason: '低于分时均价' },
+  '002261': { id: '002261', name: '拓维信息', code: '002261', price: 32.10, prev: 32.36, ma5: 29.44, ma10: 25.02, avg: 32.45, low: 31.88, rebound: 0.7, pass: false, streak: null, reason: '低于分时均价' },
+};
+const WATCH_SEED = ['000158', '002131', '600839', '002261'];
+
+function watchChecks(item) {
+  return [
+    { label: '昨收', left: priceText(item.price) + ' / ' + priceText(item.prev), ok: item.price >= item.prev, verdict: item.price >= item.prev ? '高于' : '低于' },
+    { label: '昨 MA5', left: priceText(item.price) + ' / ' + priceText(item.ma5), ok: item.price >= item.ma5, verdict: item.price >= item.ma5 ? '高于' : '低于' },
+    { label: '昨 MA10', left: priceText(item.price) + ' / ' + priceText(item.ma10), ok: item.price >= item.ma10, verdict: item.price >= item.ma10 ? '高于' : '低于' },
+    { label: '分时均价', left: priceText(item.price) + ' / ' + priceText(item.avg), ok: item.price >= item.avg, verdict: item.price >= item.avg ? '高于' : '低于' },
+    { label: '日内低点', left: priceText(item.price) + ' / ' + priceText(item.low), ok: item.rebound >= 2, verdict: item.rebound >= 2 ? '高于 2%' : '低于 2%' },
+  ];
+}
+
+function WatchPage({ watchIds, onRemove, notify, onClock, onMenu, onGo }) {
+  const [expanded, setExpanded] = React.useState('000158');
+  const [removeId, setRemoveId] = React.useState(null);
+  const [refreshing, setRefreshing] = React.useState(false);
+  const [refreshedAt, setRefreshedAt] = React.useState(null);
+  const timer = React.useRef(null);
+  React.useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+
+  const items = watchIds.map((id) => WATCH_BASE[id]).filter(Boolean);
+  const passCount = items.filter((i) => i.pass).length;
+  const failCount = items.length - passCount;
+  const now = refreshedAt || '09:47';
+
+  function refresh() {
+    if (refreshing) return;
+    setRefreshing(true);
+    timer.current = setTimeout(() => {
+      setRefreshing(false);
+      setRefreshedAt('09:48');
+      onClock('09:48');
+      notify('信号已刷新 09:48 / 手动请求分时，名单判读不变');
+    }, 1200);
+  }
+  function askRemove(id) { setRemoveId(id); }
+  function confirmRemove() {
+    const it = WATCH_BASE[removeId];
+    onRemove(removeId);
+    setRemoveId(null);
+    setExpanded(null);
+    notify('已移出复核单 / ' + (it ? it.name : ''));
+  }
+  const removeItem = removeId ? WATCH_BASE[removeId] : null;
+
+  return (
+    <LPage dataPage="watch">
+      <div style={{ padding: '8px 22px 0', flex: 'none' }}>
+        <LTopBar onMenu={onMenu} right={
+          <div data-qa="watch-top-time" style={{ fontFamily: LF.sans, fontSize: 12, color: LT.red, borderBottom: '1px solid ' + LT.red, paddingBottom: 2 }}>
+            现在 {now}
+          </div>
+        } />
+      </div>
+
+      <div style={{ padding: '0 22px', flex: 'none' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderBottom: '1px solid ' + LT.hairMid, paddingBottom: 5 }}>
+          <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>复核单 / 12-05</span>
+          <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>第 33 页</span>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: 8 }}>
+          <div style={{ fontFamily: LF.serif, fontSize: 21, fontWeight: 600, color: LT.ink }}>次日观察</div>
+          <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>{items.length} 只在册</div>
+        </div>
+      </div>
+
+      <div style={{ margin: '9px 22px 0', flex: 'none', borderTop: '1px solid ' + LT.hair, borderBottom: '1px solid ' + LT.hair, display: 'flex' }}>
+        {[
+          { l: '在册', v: items.length },
+          { l: '通过', v: passCount },
+          { l: '未通过', v: failCount },
+        ].map((s, i) => (
+          <div key={s.l} style={{ flex: 1, padding: '6px 8px 5px', borderRight: i < 2 ? '1px solid ' + LT.hairSoft : 'none' }}>
+            <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>{s.l}</div>
+            <div style={{ fontFamily: LF.mono, fontSize: 17, color: LT.ink, marginTop: 2 }}>{s.v}</div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ padding: '8px 22px 0', flex: 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+        <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, lineHeight: 1.5 }}>09:45 后手动刷新，不是后台监控。</span>
+        <span style={{ fontFamily: LF.sans, fontSize: 12, color: refreshedAt ? LT.jadeInk : LT.ink3, flex: 'none' }}>
+          {refreshing ? '读取分时中' : refreshedAt ? '已刷新 ' + refreshedAt : '待手动刷新'}
+        </span>
+      </div>
+
+      <div className="lp-scroll" style={{ flex: 1, overflowY: 'auto', padding: '3px 22px 0', minHeight: 0 }}>
+        {items.length === 0 ? (
+          <div style={{ padding: '30px 0 10px' }}>
+            <div style={{ fontFamily: LF.serif, fontSize: 18, color: LT.ink }}>复核单是空的</div>
+            <div style={{ fontFamily: LF.serif, fontSize: 14, lineHeight: 1.75, color: LT.ink2, marginTop: 7 }}>
+              从筛选单加入观察，09:45 后再手动复核。这里不会自动下单。
+            </div>
+          </div>
+        ) : items.map((it) => {
+          const isOpen = expanded === it.id;
+          const checks = watchChecks(it);
+          const passed = checks.filter((c) => c.ok).length;
+          return (
+            <div key={it.id} data-qa={'watch-item-' + it.id} style={{ borderBottom: '1px solid ' + LT.hairMid }}>
+              <div data-qa={'watch-row-' + it.id} onClick={() => setExpanded(isOpen ? null : it.id)} role="button" tabIndex={0}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setExpanded(isOpen ? null : it.id); }}
+                style={{ padding: '7px 0 6px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 7 }}>
+                    <span style={{ fontFamily: LF.serif, fontSize: 15, fontWeight: isOpen ? 600 : 500, color: LT.ink }}>{it.name}</span>
+                    <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>{it.code}</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 7, marginTop: 3 }}>
+                    <span style={{ fontFamily: LF.serif, fontSize: 12.5, color: it.pass ? LT.ink2 : LT.ink2 }}>{it.pass ? '通过 / ' + it.streak : '未通过 / ' + it.reason}</span>
+                    <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>{passed}/5</span>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 9, flex: 'none' }}>
+                  <span style={{ fontFamily: LF.sans, fontSize: 14, color: LT.ink3, width: 12, textAlign: 'center' }}>{isOpen ? '−' : '+'}</span>
+                </div>
+              </div>
+              {isOpen ? (
+                <div style={{ margin: '0 0 8px 10px', borderLeft: '2px solid ' + LT.hair, paddingLeft: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 2 }}>
+                    <span style={{ fontFamily: LF.serif, fontSize: 13, color: LT.ink2 }}>五项复核</span>
+                    <button data-qa={'watch-remove-' + it.id} onClick={() => askRemove(it.id)} className="lp-btn lp-btn-quiet"
+                      style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, textDecoration: 'underline', textUnderlineOffset: 3 }}>移出</button>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr 78px', gap: 6, alignItems: 'center', borderTop: '1px solid ' + LT.hairSoft }}>
+                    {checks.map((c, i) => (
+                      <React.Fragment key={i}>
+                        <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, padding: '4px 0', borderBottom: '1px solid ' + LT.hairSoft }}>{c.label}</div>
+                        <div style={{ fontFamily: LF.mono, fontSize: 15, color: LT.ink, padding: '4px 0', borderBottom: '1px solid ' + LT.hairSoft, whiteSpace: 'nowrap' }}>{c.left}</div>
+                        <div style={{ fontFamily: LF.serif, fontSize: 12, color: c.ok ? LT.ink2 : LT.ink, padding: '4px 0', borderBottom: '1px solid ' + LT.hairSoft, textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          {c.ok ? '✓ ' + c.verdict : '✗ ' + c.verdict}
+                        </div>
+                      </React.Fragment>
+                    ))}
+                  </div>
+                  <div className="lp-footnote" style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, lineHeight: 1.6, paddingTop: 4 }}>
+                    演示分时；连续通过天数同一交易日不重复累计。
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+        <div style={{ height: 12 }} />
+      </div>
+
+      <LPageFoot left={'规则提示，不构成投资建议。'} right={'第 33 页'}>
+        <div style={{ display: 'flex', gap: 10 }}>
+          <LButton dataQa="watch-refresh" variant="primary" onClick={refresh} disabled={refreshing} style={{ flex: 1 }}>
+            {refreshing ? '刷新中' : '刷新信号'}
+          </LButton>
+          <LButton dataQa="watch-go-scan" onClick={() => onGo && onGo()} style={{ width: 98, flex: 'none' }}>回筛选单</LButton>
+        </div>
+      </LPageFoot>
+
+      {removeItem ? (
+        <LModal title="移出复核单" kicker={removeItem.name + ' ' + removeItem.code} onClose={() => setRemoveId(null)}>
+          <div style={{ fontFamily: LF.serif, fontSize: 14, lineHeight: 1.8, color: LT.ink2, padding: '10px 0 8px' }}>
+            移出后，这一只不再出现在 12-05 的复核名单里；观察记录不会改写成交与持仓。
+          </div>
+          <div style={{ display: 'flex', gap: 9, marginTop: 8 }}>
+            <LButton onClick={() => setRemoveId(null)} style={{ flex: 1 }}>先留着</LButton>
+            <LButton dataQa="watch-remove-confirm" variant="primary" onClick={confirmRemove} style={{ flex: 1 }}>移出</LButton>
+          </div>
+        </LModal>
+      ) : null}
+    </LPage>
+  );
+}
+
+Object.assign(window, {
+  SCAN_RESULTS, scanChecks, ScanCell, RedCircle, ScanPage,
+  WATCH_BASE, WATCH_SEED, watchChecks, WatchPage,
+});
+
+</script>
+
+<script type="text/babel">
+// ---------------------------------------------------------------
+// Calculator · 稿纸
+// ---------------------------------------------------------------
+const CALC_DEFAULT = {
+  cost: '16.38', shares: '2200', addPrice: '14.90', addShares: '1000',
+  fee0: '5.00', fee1: '0.20', fee2: '1.00',
+};
+
+function CalcField({ label, value, onChange, suffix, dataQa, width }) {
+  return (
+    <div className="lp-field" style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', height: 33, borderBottom: '1px solid ' + LT.hairSoft, width: width || '100%' }}>
+      <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, flex: 'none' }}>{label}</span>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, minWidth: 0 }}>
+        <input data-qa={dataQa} value={value} onChange={(e) => onChange(e.target.value)}
+          inputMode="decimal" spellCheck="false" aria-label={label}
+          style={{
+            width: 108, background: 'transparent', border: 0, outline: 'none', padding: 0,
+            textAlign: 'right', fontFamily: LF.mono, fontSize: 17, color: LT.ink,
+            fontFeatureSettings: '"tnum"',
+          }} />
+        <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, width: 18, flex: 'none' }}>{suffix}</span>
+      </div>
+    </div>
+  );
+}
+
+function CalcLine({ left, eq, right, strong, faded }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 18px 132px', alignItems: 'baseline', minHeight: 25, opacity: faded ? .55 : 1 }}>
+      <span style={{ fontFamily: LF.serif, fontSize: 13, color: strong ? LT.ink : LT.ink2 }}>{left}</span>
+      <span style={{ fontFamily: LF.mono, fontSize: 14, color: LT.ink3, textAlign: 'center' }}>{eq || ''}</span>
+      <span style={{ fontFamily: LF.mono, fontSize: strong ? 16 : 15, color: strong ? LT.ink : LT.ink2, textAlign: 'right', fontWeight: strong ? 600 : 400, whiteSpace: 'nowrap' }}>{right}</span>
+    </div>
+  );
+}
+
+function CalcPage({ calc, setCalc, onMenu }) {
+  const cost = plainNum(calc.cost);
+  const shares = plainNum(calc.shares);
+  const addPrice = plainNum(calc.addPrice);
+  const addShares = plainNum(calc.addShares);
+  const f0raw = calc.fee0.trim();
+  const f1raw = calc.fee1.trim();
+  const f2raw = calc.fee2.trim();
+  const f0 = f0raw === '' ? 0 : plainNum(calc.fee0);
+  const f1 = f1raw === '' ? 0 : plainNum(calc.fee1);
+  const f2 = f2raw === '' ? 0 : plainNum(calc.fee2);
+  const validFees = f0 >= 0 && f1 >= 0 && f2 >= 0 && isFinite(f0) && isFinite(f1) && isFinite(f2);
+  const valid = cost > 0 && shares > 0 && addPrice > 0 && addShares > 0 &&
+    Number.isInteger(shares) && Number.isInteger(addShares) && validFees;
+
+  const newShares = shares + addShares;
+  const fees = f0 + f1 + f2;
+  const total = cost * shares + addPrice * addShares + fees;
+  const unit = total / newShares;
+  const drop = cost - unit;
+  const dropPct = (unit / cost - 1) * 100;
+
+  const feeTotalText = valid ? numText(fees, 2) : '—';
+  const unitText = valid ? numText(unit, 2) : '—';
+  const unitLong = valid ? unit.toFixed(4) : '—';
+  const totalText = valid ? numText(total, 2) : '—';
+  const newSharesText = valid ? numText(newShares, 0) : '—';
+  const dropText = valid ? numText(drop, 2) : '—';
+  const dropPctText = valid ? pctText(dropPct, 1) : '—';
+  const term1 = valid ? numText(cost * shares, 2) : '—';
+  const term2 = valid ? numText(addPrice * addShares, 2) : '—';
+
+  const formulaText = valid
+    ? '(' + numText(cost, 2) + ' × ' + numText(shares, 0) + ' + ' + numText(addPrice, 2) + ' × ' + numText(addShares, 0) + ' + ' + numText(fees, 2) + ') ÷ ' + numText(newShares, 0) + ' = ' + unit.toFixed(4)
+    : '(费用留空按 0；无效的负数或空值不给有效结果)';
+
+  function set(k, v) {
+    const cleaned = v.replace(/[^\d.,\-]/g, '');
+    setCalc((prev) => ({ ...prev, [k]: cleaned }));
+  }
+  function reset() { setCalc({ ...CALC_DEFAULT }); }
+
+  return (
+    <LPage dataPage="calc">
+      <div style={{ padding: '8px 22px 0', flex: 'none' }}>
+        <LTopBar onMenu={onMenu} right={<span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>本地测算</span>} />
+      </div>
+
+      <div style={{ padding: '0 22px', flex: 'none' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderBottom: '1px solid ' + LT.hairMid, paddingBottom: 5 }}>
+          <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>稿纸 / 第 41 页</span>
+          <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>不写入持仓账户</span>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: 8 }}>
+          <div style={{ fontFamily: LF.serif, fontSize: 21, fontWeight: 600, color: LT.ink }}>补仓计算</div>
+          <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>数字可改，实时重算</div>
+        </div>
+      </div>
+
+      <div className="lp-scroll" style={{ flex: 1, overflowY: 'auto', padding: '0 22px 0', minHeight: 0 }}>
+        <div style={{ marginTop: 9 }}>
+          <CalcField label="原成本价" value={calc.cost} onChange={(v) => set('cost', v)} suffix="元" dataQa="calc-cost" />
+          <CalcField label="原持股" value={calc.shares} onChange={(v) => set('shares', v)} suffix="股" dataQa="calc-shares" />
+          <CalcField label="补仓价" value={calc.addPrice} onChange={(v) => set('addPrice', v)} suffix="元" dataQa="calc-addprice" />
+          <CalcField label="补仓股数" value={calc.addShares} onChange={(v) => set('addShares', v)} suffix="股" dataQa="calc-addshares" />
+        </div>
+
+        <div style={{ marginTop: 10, borderTop: '1px solid ' + LT.hair, paddingTop: 7 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 2 }}>
+            <span style={{ fontFamily: LF.serif, fontSize: 13, color: LT.ink2 }}>费用</span>
+            <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>留空按 0</span>
+          </div>
+          <div style={{ display: 'flex', gap: 14 }}>
+            {[
+              { label: '手续费', k: 'fee0', qa: 'calc-fee0' },
+              { label: '过户费', k: 'fee1', qa: 'calc-fee1' },
+              { label: '通信费', k: 'fee2', qa: 'calc-fee2' },
+            ].map((f) => (
+              <div key={f.k} style={{ flex: 1, minWidth: 0, borderBottom: '1px solid ' + LT.hairSoft, paddingBottom: 4 }}>
+                <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, lineHeight: 1.4 }}>{f.label}</div>
+                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'flex-end', gap: 3 }}>
+                  <input data-qa={f.qa} value={calc[f.k]} onChange={(e) => set(f.k, e.target.value)}
+                    inputMode="decimal" spellCheck="false" aria-label={f.label}
+                    style={{ width: 54, background: 'transparent', border: 0, outline: 'none', padding: 0, textAlign: 'right', fontFamily: LF.mono, fontSize: 15, color: LT.ink }} />
+                  <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>元</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ marginTop: 12, borderTop: '1px solid ' + LT.hairMid, paddingTop: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 2 }}>
+            <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>竖式</span>
+            <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>{valid ? '逐项相加 / 再除' : '待填数'}</span>
+          </div>
+          <div style={{ padding: '3px 0 2px', borderBottom: '1px solid ' + LT.hairSoft }}>
+            <CalcLine left={valid ? numText(cost, 2) + ' × ' + numText(shares, 0) : '—'} eq="=" right={term1} />
+            <CalcLine left={valid ? numText(addPrice, 2) + ' × ' + numText(addShares, 0) : '—'} eq="+" right={'+ ' + term2} />
+            <CalcLine left="费用合计" eq="+" right={'+ ' + feeTotalText} />
+          </div>
+          <div style={{ height: 1.5, background: LT.ink, marginTop: 6 }} />
+          <div style={{ padding: '4px 0 2px' }}>
+            <CalcLine left="新总成本" eq="=" right={totalText} strong />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 18px 132px', minHeight: 24 }}>
+              <span />
+              <span />
+              <span style={{ fontFamily: LF.mono, fontSize: 15, color: LT.ink2, textAlign: 'right' }}>÷ {newSharesText}</span>
+            </div>
+          </div>
+          <div style={{ height: 1, background: LT.hairMid }} />
+          <div style={{ paddingTop: 4 }}>
+            <CalcLine left="新单位成本" eq="=" right={unitLong} strong />
+          </div>
+          <div className="lp-footnote" style={{ fontFamily: LF.mono, fontSize: 12, lineHeight: 1.65, color: LT.ink3, paddingTop: 4, wordBreak: 'break-all' }}>
+            {formulaText}
+          </div>
+        </div>
+
+        <div style={{ marginTop: 10, borderTop: '1px solid ' + LT.hair, paddingTop: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>新单位成本</div>
+              <div style={{ position: 'relative', display: 'inline-block', marginTop: 2 }}>
+                <span data-qa="calc-unit" style={{ fontFamily: LF.mono, fontSize: 30, lineHeight: 1.15, color: LT.ink, letterSpacing: '-.02em' }}>{valid ? numText(unit, 2) : '—'}</span>
+                {valid ? <span style={{ position: 'absolute', left: 0, bottom: -3, width: 82, height: 2, background: LT.red }} /> : null}
+              </div>
+            </div>
+            <div style={{ textAlign: 'right', paddingTop: 3 }}>
+              <div style={{ fontFamily: LF.serif, fontSize: 13, color: LT.ink2 }}>原 16.38，降至 {valid ? numText(unit, 2) : '—'}</div>
+              <div style={{ fontFamily: LF.serif, fontSize: 13, color: LT.jadeInk, marginTop: 3 }}>
+                {valid ? '降 ' + dropText + ' 元 / ' + dropPctText : '无效输入不出结果'}
+              </div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 9, fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>
+            <span>新总股数 <span style={{ fontFamily: LF.mono, fontSize: 14.5, color: LT.ink }}>{newSharesText}</span></span>
+            <span>新总成本 <span style={{ fontFamily: LF.mono, fontSize: 14.5, color: LT.ink }}>{totalText}</span></span>
+          </div>
+          {!valid ? (
+            <div className="lp-footnote" style={{ fontFamily: LF.serif, fontSize: 13, lineHeight: 1.6, color: LT.ink2, marginTop: 7 }}>
+              原成本、股数、补仓价与股数都要是正数；股数为整数。费用可以留空，按 0 计。
+            </div>
+          ) : null}
+        </div>
+        <div style={{ height: 14 }} />
+      </div>
+
+      <LPageFoot left={'仅作测算，不写入持仓；不构成投资建议。'} right={'第 41 页'}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <LButton dataQa="calc-reset" onClick={reset} style={{ width: 112 }}>重置</LButton>
+        </div>
+      </LPageFoot>
+    </LPage>
+  );
+}
+
+// ---------------------------------------------------------------
+// AppPhone · one independent state machine per device
+// ---------------------------------------------------------------
+function AppPhone({ initial = 'grid', initialClock = '15:20' }) {
+  const [page, setPage] = React.useState(initial);
+  const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const [toast, setToast] = React.useState(null);
+  const [clock, setClock] = React.useState(initialClock);
+  const [activeSymbol, setActiveSymbol] = React.useState('002402');
+  const [bases, setBases] = React.useState({ '002402': 15.80, '600326': null, '002639': null });
+  const [marks, setMarks] = React.useState({
+    '002402': { kind: 'pause', label: '11-28', base: 15.80, nonce: 0, animate: false },
+    '600326': null,
+    '002639': null,
+  });
+  const [calc, setCalc] = React.useState({ ...CALC_DEFAULT });
+  const [scanParams, setScanParams] = React.useState({ small: 8, mid: 10, large: 5, ratio: 1.5, verify: 24 });
+  const [watchIds, setWatchIds] = React.useState([...WATCH_SEED]);
+  const [joined, setJoined] = React.useState([]);
+  const toastTimer = React.useRef(null);
+
+  React.useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
+
+  function notify(text) {
+    setToast(text);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 2600);
+  }
+  function openDrawer() { setDrawerOpen(true); }
+  function navigate(next) {
+    setDrawerOpen(false);
+    if (next === page) return;
+    setPage(next);
+    setClock(next === 'watch' ? '09:47' : '15:20');
+  }
+  function setBase(symbolKey, base, kind, label, snapshotBase) {
+    setBases((prev) => ({ ...prev, [symbolKey]: base }));
+    setMarks((prev) => ({
+      ...prev,
+      [symbolKey]: {
+        kind, label, base, snapshotBase,
+        nonce: Date.now(),
+        animate: kind === 'updated' || kind === 'built',
+      },
+    }));
+  }
+  function joinScan(id, name) {
+    setJoined((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    setWatchIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    notify(id ? '已加入观察 / ' + name : '已加入观察');
+  }
+  function batchJoin() {
+    const ids = SCAN_RESULTS.filter((r) => r.status === 'candidate').map((r) => r.id);
+    setJoined((prev) => Array.from(new Set([...prev, ...ids])));
+    setWatchIds((prev) => Array.from(new Set([...prev, ...ids])));
+  }
+  function removeWatch(id) {
+    setWatchIds((prev) => prev.filter((x) => x !== id));
+    setJoined((prev) => prev.filter((x) => x !== id));
+  }
+
+  return (
+    <IosFrame width={393} height={852} time={clock} battery={86} screenBg={LT.paper}>
+      <div style={{ position: 'relative', height: '100%', fontFamily: LF.serif, color: LT.ink, background: LT.paper }}>
+        {page === 'grid' ? (
+          <GridPage
+            symbolKey={activeSymbol}
+            base={bases[activeSymbol]}
+            mark={marks[activeSymbol]}
+            onSymbol={setActiveSymbol}
+            onSetBase={setBase}
+            notify={notify}
+            onClock={setClock}
+            onMenu={openDrawer}
+          />
+        ) : null}
+        {page === 'scan' ? (
+          <ScanPage
+            params={scanParams}
+            onParams={setScanParams}
+            joined={joined}
+            onJoin={joinScan}
+            onBatch={batchJoin}
+            notify={notify}
+            onClock={setClock}
+            onMenu={openDrawer}
+          />
+        ) : null}
+        {page === 'watch' ? (
+          <WatchPage
+            watchIds={watchIds}
+            onRemove={removeWatch}
+            notify={notify}
+            onClock={setClock}
+            onMenu={openDrawer}
+            onGo={() => setPage('scan')}
+          />
+        ) : null}
+        {page === 'calc' ? (
+          <CalcPage calc={calc} setCalc={setCalc} onMenu={openDrawer} />
+        ) : null}
+
+        {drawerOpen ? <LDrawer active={page} onClose={() => setDrawerOpen(false)} onNavigate={navigate} /> : null}
+        <LToast text={toast} />
+      </div>
+    </IosFrame>
+  );
+}
+
+Object.assign(window, { CALC_DEFAULT, CalcField, CalcLine, CalcPage, AppPhone });
+
+</script>
+
+<script type="text/babel">
+// ---------------------------------------------------------------
+// Showboard · the ledger as an open spread
+// ---------------------------------------------------------------
+function PhoneMount({ id, initial, clock, scale, left, top }) {
+  const nativeW = 417;
+  const nativeH = 876;
+  return (
+    <div data-phone={id} data-scale={scale} style={{
+      position: 'absolute', left, top,
+      width: nativeW * scale, height: nativeH * scale, zIndex: 2,
+    }}>
+      <div style={{ width: nativeW, height: nativeH, transform: 'scale(' + scale + ')', transformOrigin: 'top left', willChange: 'transform' }}>
+        <AppPhone initial={initial} initialClock={clock} />
+      </div>
+    </div>
+  );
+}
+
+function PhoneLabel({ left, top, width, page, title, right, hero }) {
+  return (
+    <div style={{ position: 'absolute', left, top, width, zIndex: 3 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, paddingBottom: 6, borderBottom: '1px solid rgba(38,32,25,.30)' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 9, minWidth: 0 }}>
+          <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, whiteSpace: 'nowrap' }}>{page}</span>
+          <span style={{ fontFamily: LF.serif, fontSize: hero ? 16 : 14.5, fontWeight: 600, color: LT.ink, whiteSpace: 'nowrap' }}>{title}</span>
+        </div>
+        <span style={{ fontFamily: LF.serif, fontSize: 12, color: LT.ink3, textAlign: 'right', whiteSpace: 'nowrap' }}>{right}</span>
+      </div>
+    </div>
+  );
+}
+
+function BoardSeal() {
+  return (
+    <div style={{ position: 'absolute', right: 42, top: 44, width: 160, zIndex: 5, display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
+      <LSeal size={152} chars={['持', '仓', '簿', '记']} rotate={-3.2} fid="board" />
+      <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginTop: 10, textAlign: 'right', lineHeight: 1.5 }}>
+        板面印 / 持仓簿记
+      </div>
+    </div>
+  );
+}
+
+function PaletteSwatch({ color, name, hex, border }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+      <div style={{ width: 27, height: 27, background: color, border: '1px solid ' + (border || 'rgba(38,32,25,.26)'), flex: 'none' }} />
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontFamily: LF.serif, fontSize: 12.5, color: LT.ink, lineHeight: 1.3 }}>{name}</div>
+        <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, letterSpacing: '.02em', lineHeight: 1.3 }}>{hex}</div>
+      </div>
+    </div>
+  );
+}
+
+function Showboard() {
+  const phonePositions = {
+    hero: { left: 108, top: 316, scale: 0.88 },
+    scan: { left: 762, top: 380, scale: 0.82 },
+    watch: { left: 186, top: 1166, scale: 0.79 },
+    calc: { left: 818, top: 1180, scale: 0.78 },
+  };
+  return (
+    <div className="lp-board" style={{ height: 2436 }}>
+      <div aria-hidden="true" style={{
+        position: 'absolute', inset: 0, zIndex: 0,
+        backgroundImage: 'repeating-linear-gradient(to bottom, rgba(38,32,25,.030) 0px, rgba(38,32,25,.030) 1px, transparent 1px, transparent 34px)',
+      }} />
+      <div aria-hidden="true" style={{ position: 'absolute', left: 56, right: 56, top: 26, height: 4, zIndex: 0 }}>
+        <div style={{ height: 1, background: 'rgba(38,32,25,.34)' }} />
+        <div style={{ height: 1, background: 'rgba(38,32,25,.16)', marginTop: 3 }} />
+      </div>
+
+      <div style={{ position: 'absolute', inset: 0, zIndex: 1 }}>
+        {/* ---------- header ---------- */}
+        <div style={{ position: 'absolute', left: 104, top: 48, width: 620 }}>
+          <div style={{ fontFamily: LF.mono, fontSize: 12, letterSpacing: '.12em', color: LT.ink3 }}>02 / 持仓簿</div>
+          <h1 style={{ margin: '14px 0 0', fontFamily: LF.serif, fontSize: 62, lineHeight: 1.08, fontWeight: 600, letterSpacing: '.01em', color: LT.ink }}>
+            一页账，六个价。
+          </h1>
+          <p style={{ margin: '15px 0 0', width: 596, fontFamily: LF.serif, fontSize: 16, lineHeight: 1.9, color: LT.ink2, letterSpacing: '.01em' }}>
+            形式来自账簿，不是行情终端：版心偏左，天头窄、地脚宽；六档是六条横线，数字右对齐，朱砂只盖在一处。补仓页是一张稿纸，把算式竖着写出来。
+          </p>
+          <div style={{ marginTop: 17, display: 'flex', alignItems: 'baseline', gap: 18 }}>
+            <span style={{ fontFamily: LF.serif, fontSize: 12, color: LT.ink3 }}>四帧 / 交互原型</span>
+            <span style={{ width: 26, height: 1, background: 'rgba(38,32,25,.28)', display: 'inline-block' }} />
+            <span style={{ fontFamily: LF.serif, fontSize: 12, color: LT.ink3 }}>2026.12.04</span>
+          </div>
+        </div>
+
+        <BoardSeal />
+
+        <div style={{ position: 'absolute', right: 222, top: 50, width: 180, textAlign: 'right' }}>
+          <div style={{ fontFamily: LF.serif, fontSize: 13, color: LT.ink2, letterSpacing: '.04em' }}>Grid Strategy</div>
+          <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginTop: 7 }}>持仓簿 / 交互初稿</div>
+          <div style={{ fontFamily: LF.serif, fontSize: 12, color: LT.ink3, marginTop: 5 }}>2026.12.04 15:20</div>
+          <div style={{ width: 1, height: 34, background: 'rgba(38,32,25,.22)', marginLeft: 'auto', marginTop: 15 }} />
+        </div>
+
+        <div style={{ position: 'absolute', left: 104, right: 104, top: 258, height: 4 }}>
+          <div style={{ height: 1.5, background: 'rgba(38,32,25,.44)' }} />
+          <div style={{ height: 1, background: 'rgba(38,32,25,.17)', marginTop: 3 }} />
+        </div>
+
+        {/* ---------- gutter + marginal notes ---------- */}
+        <div style={{ position: 'absolute', left: 700, top: 292, bottom: 1904, width: 1, background: 'rgba(38,32,25,.15)' }} />
+        <div style={{ position: 'absolute', left: 1226, top: 1166, height: 700, width: 1, background: 'rgba(38,32,25,.16)' }} />
+        <div style={{ position: 'absolute', left: 1244, top: 1164, width: 140 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderBottom: '1px solid rgba(38,32,25,.26)', paddingBottom: 6 }}>
+            <span style={{ fontFamily: LF.serif, fontSize: 12.5, color: LT.ink2, letterSpacing: '.06em' }}>旁注</span>
+            <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>页侧</span>
+          </div>
+          <div className="lp-footnote" style={{ fontFamily: LF.serif, fontSize: 12.5, lineHeight: 1.95, color: LT.ink3, paddingTop: 12 }}>
+            六档是六条横线。<br />
+            每档 500 股。<br /><br />
+            现价 14.99 落在<br />
+            −4% 15.17 与<br />
+            −6% 14.85 之间。<br /><br />
+            <span style={{ color: LT.ink2 }}>净判断只有一句：</span><br />
+            低于 MA20 15.45，<br />
+            暂缓加仓。<br /><br />
+            红印不压正文，<br />
+            只盖在页侧。<br /><br />
+            页码与书眉极小，<br />
+            地脚留白。
+          </div>
+          <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginTop: 22 }}>— 12 —</div>
+        </div>
+
+        {/* ---------- four frames ---------- */}
+        <PhoneLabel left={108} top={286} width={366.96} page="第一页" title="网格策略" right="002402 和而泰 / 页 12" hero />
+        <PhoneMount id="grid" initial="grid" clock="15:20" scale={phonePositions.hero.scale} left={phonePositions.hero.left} top={phonePositions.hero.top} />
+
+        <PhoneLabel left={762} top={350} width={341.94} page="第二页" title="换手率选股" right="筛选单 / 页 28" />
+        <PhoneMount id="scan" initial="scan" clock="15:20" scale={phonePositions.scan.scale} left={phonePositions.scan.left} top={phonePositions.scan.top} />
+
+        <PhoneLabel left={186} top={1136} width={329.43} page="第三页" title="次日观察" right="复核单 / 页 33" />
+        <PhoneMount id="watch" initial="watch" clock="09:47" scale={phonePositions.watch.scale} left={phonePositions.watch.left} top={phonePositions.watch.top} />
+
+        <PhoneLabel left={818} top={1150} width={325.26} page="第四页" title="补仓计算" right="稿纸 / 页 41" />
+        <PhoneMount id="calc" initial="calc" clock="15:20" scale={phonePositions.calc.scale} left={phonePositions.calc.left} top={phonePositions.calc.top} />
+
+        {/* ---------- colophon ---------- */}
+        <div style={{ position: 'absolute', left: 104, right: 104, top: 1914, height: 4 }}>
+          <div style={{ height: 1.5, background: 'rgba(38,32,25,.44)' }} />
+          <div style={{ height: 1, background: 'rgba(38,32,25,.17)', marginTop: 3 }} />
+        </div>
+
+        <div style={{ position: 'absolute', left: 104, top: 1952, width: 300 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 10 }}>
+            <span style={{ fontFamily: LF.serif, fontSize: 13, color: LT.ink2 }}>抽屉 / 目录页</span>
+            <span style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3 }}>静态特写</span>
+          </div>
+          <div style={{ width: 300, height: 350, border: '1px solid rgba(38,32,25,.42)', overflow: 'hidden' }}>
+            <LDrawerContent active="grid" compact boardMode showSignature />
+          </div>
+        </div>
+
+        <div style={{ position: 'absolute', left: 444, top: 1976, width: 892, display: 'flex', gap: 38 }}>
+          <div style={{ width: 280, flex: 'none' }}>
+            <div style={{ fontFamily: LF.serif, fontSize: 13, color: LT.ink2, borderBottom: '1px solid rgba(38,32,25,.26)', paddingBottom: 7 }}>色板</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '11px 14px', paddingTop: 12 }}>
+              <PaletteSwatch color={LT.paper} name="纸" hex="#F2ECDF" />
+              <PaletteSwatch color={LT.ink} name="墨" hex="#262019" />
+              <PaletteSwatch color={LT.red} name="朱砂" hex="#A63B2A" />
+              <PaletteSwatch color={LT.jade} name="暗玉" hex="#5E7B68" />
+              <PaletteSwatch color={LT.gray} name="灰" hex="#7B7367" />
+              <PaletteSwatch color={LT.green} name="跌绿" hex="#2E6A4B" />
+            </div>
+            <div className="lp-footnote" style={{ fontFamily: LF.serif, fontSize: 12.5, lineHeight: 1.8, color: LT.ink3, marginTop: 16 }}>
+              朱砂只给印、现在与风险。<br />
+              暗玉只给买入区。<br />
+              跌绿只给下跌与浮亏。<br />
+              其余是纸与墨。
+            </div>
+            <div className="lp-footnote" style={{ fontFamily: LF.serif, fontSize: 12.5, lineHeight: 1.8, color: LT.ink2, marginTop: 15, borderTop: '1px solid rgba(38,32,25,.18)', paddingTop: 10 }}>
+              宋体标题 / IBM Plex Mono 账目数字 / 细线表格。没有照片。
+            </div>
+          </div>
+
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontFamily: LF.serif, fontSize: 13, color: LT.ink2, borderBottom: '1px solid rgba(38,32,25,.26)', paddingBottom: 7 }}>借 / 据</div>
+            <div style={{ display: 'flex', gap: 28, paddingTop: 12 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginBottom: 5 }}>借</div>
+                <p style={{ fontFamily: LF.serif, fontSize: 14, lineHeight: 1.85, color: LT.ink, margin: 0 }}>
+                  借吕敬人书籍设计的版心与朱印机制：版心不居中，天头小、地脚大；切口侧留一条窄旁注；朱砂全页只出现一处。账本规则另长：六档是六条横线，数字右对齐，补仓是竖式稿纸。
+                </p>
+                <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, margin: '10px 0 5px' }}>不借</div>
+                <p className="lp-footnote" style={{ fontFamily: LF.serif, fontSize: 13, lineHeight: 1.8, color: LT.ink2, margin: 0 }}>
+                  不做旧泛黄纸、不做装订凹槽、不竖排刻本、不书法题签、不放旧书照片。纸是干净账纸的暖白。
+                </p>
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontFamily: LF.sans, fontSize: 12, color: LT.ink3, marginBottom: 5 }}>据</div>
+                <p style={{ fontFamily: LF.serif, fontSize: 14, lineHeight: 1.85, color: LT.ink, margin: 0 }}>
+                  行情为 2026-12-04 收盘实况（腾讯行情公开接口）；持仓、成交、快照、次日复核分钟数据与 iOS 签名为演示；所有“规则提示”不构成投资建议，不登录券商，不提交委托。
+                </p>
+                <p className="lp-footnote" style={{ fontFamily: LF.serif, fontSize: 13, lineHeight: 1.8, color: LT.ink2, margin: '10px 0 0' }}>
+                  形取自内容：个人持仓账本有页、有行、有印、有算式；界面应当像账本，而不是行情终端。
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ position: 'absolute', left: 104, right: 104, top: 2330, height: 1, background: 'rgba(38,32,25,.22)' }} />
+        <div className="lp-footnote" style={{ position: 'absolute', left: 104, right: 104, top: 2346, fontFamily: LF.serif, fontSize: 13.5, lineHeight: 1.7, color: LT.ink2 }}>
+          借吕敬人版心与朱印；行情为 2026-12-04 收盘实况；持仓 / 记录 / 复核为演示；不构成投资建议。
+        </div>
+
+        <div style={{ position: 'absolute', left: 104, right: 104, top: 2382, height: 2 }}>
+          <div style={{ height: 1.5, background: 'rgba(38,32,25,.40)' }} />
+          <div style={{ height: 1, background: 'rgba(38,32,25,.16)', marginTop: 2 }} />
+        </div>
+
+        <div style={{ position: 'absolute', left: 104, right: 104, top: 2398, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+          <span style={{ fontFamily: LF.serif, fontSize: 12, color: LT.ink3 }}>Grid Strategy / 持仓簿</span>
+          <span style={{ fontFamily: LF.serif, fontSize: 12, color: LT.ink3, letterSpacing: '.14em' }}>— 02 —</span>
+          <span style={{ fontFamily: LF.serif, fontSize: 12, color: LT.ink3 }}>2026.12.04 / 初稿</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+Object.assign(window, { PhoneMount, PhoneLabel, Showboard });
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<Showboard />);
+
+</script>
+<!-- SCRIPT_C -->
+</body>
+</html>
